@@ -11,6 +11,7 @@ from .resume_draft import blocks_from_profile, draft_resume
 from .schemas import JobRequirementSet, ProfileInput
 from .scoring import score_fit
 from .services import _job_input
+from .tracing import traced_node
 
 
 class ProjectExcerpt(BaseModel):
@@ -77,10 +78,8 @@ def build_graph(run, client, checkpointer):
         return {"accepted": interrupt({"stage": "review", "draft": draft})}
 
     graph = StateGraph(PolishState)
-    graph.add_node("plan", plan)
-    graph.add_node("collect", collect)
-    graph.add_node("write", write)
-    graph.add_node("review", review)
+    for name, handler in (("plan", plan), ("collect", collect), ("write", write), ("review", review)):
+        graph.add_node(name, traced_node("job_polish", name, handler))
     graph.add_edge(START, "plan")
     graph.add_edge("plan", "collect")
     graph.add_edge("collect", "write")
@@ -170,7 +169,7 @@ def next_steps(report):
     from langgraph.graph import START, END, StateGraph
 
     graph = StateGraph(NextStepState)
-    graph.add_node("recommend", recommend_next_steps)
+    graph.add_node("recommend", traced_node("job_next_steps", "recommend", recommend_next_steps))
     graph.add_edge(START, "recommend")
     graph.add_edge("recommend", END)
     result = graph.compile().invoke({"score": report["score"], "breakdown": report["breakdown"]})

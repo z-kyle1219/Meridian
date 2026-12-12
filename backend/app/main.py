@@ -3,12 +3,15 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import os
 import re
+from time import perf_counter
+from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .db import init_db
 from .routers import health_router, router
+from .tracing import logger, request_id
 
 
 def _cors_origin_pattern() -> str:
@@ -42,6 +45,30 @@ app.add_middleware(
     # PUT 是 /profiles/{id}/personal-info 用的；Authorization 是登录后每个请求都要带的
     allow_methods=["GET", "POST", "PUT", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
+    expose_headers=["X-Request-ID"],
 )
+
+
+@app.middleware("http")
+async def trace_request(request: Request, call_next):
+    correlation_id = uuid4().hex
+    token = request_id.set(correlation_id)
+    started = perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-ID"] = correlation_id
+        return response
+    finally:
+        route = request.scope.get("route")
+        logger.info(
+            "http request_id=%s method=%s route=%s status=%s duration_ms=%.1f",
+            correlation_id, request.method, getattr(route, "path", "-"),
+            status, (perf_counter() - started) * 1000,
+        )
+        request_id.reset(token)
+
+
 app.include_router(router, prefix="/api/v1", tags=["resources"])
 app.include_router(health_router)
