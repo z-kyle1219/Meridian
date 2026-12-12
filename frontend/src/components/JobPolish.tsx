@@ -9,6 +9,7 @@ export default function JobPolish({ runId, onInterview, onSwitch }: Props) {
   const [repository, setRepository] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [materials, setMaterials] = useState<Awaited<ReturnType<typeof previewPolishMaterials>>>([]);
+  const [selected, setSelected] = useState<number[]>([]);
   const [state, setState] = useState<Awaited<ReturnType<typeof polishJobWorkflow>>>();
   const [evidence, setEvidence] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,6 +20,7 @@ export default function JobPolish({ runId, onInterview, onSwitch }: Props) {
     setBusy(true);
     setError("");
     setMaterials([]);
+    setSelected([]);
     try {
       if (files.length > 8 || files.some((file) => file.size > 64000)) {
         throw new Error("最多选择 8 份文件，每份最多 64 KB。");
@@ -80,7 +82,14 @@ export default function JobPolish({ runId, onInterview, onSwitch }: Props) {
               <summary>核对项目材料</summary>
               {materials.map((material, index) => (
                 <section key={index}>
-                  <h4>{material.source}</h4>
+                  <label>
+                    <input type="checkbox" checked={selected.includes(index)}
+                      disabled={selected.length >= 4 && !selected.includes(index)}
+                      onChange={(event) => {
+                        setSelected(event.target.checked ? [...selected, index] : selected.filter((item) => item !== index));
+                      }} />
+                    {material.source}
+                  </label>
                   <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{material.text}</pre>
                 </section>
               ))}
@@ -90,7 +99,10 @@ export default function JobPolish({ runId, onInterview, onSwitch }: Props) {
             <span>确认个人分工与成果</span>
             <textarea value={evidence} maxLength={4000} onChange={(event) => setEvidence(event.target.value)} />
           </label>
-          <button className="pill solid" onClick={() => void advance({ evidence: evidence.trim() })} disabled={!evidence.trim()}>确认补充</button>
+          <button className="pill solid" onClick={() => void advance({
+            evidence: evidence.trim(),
+            excerpts: selected.map((index) => materials[index]),
+          })} disabled={!evidence.trim()}>确认补充</button>
           <button className="pill" onClick={() => void advance({ evidence: "" })}>跳过补充</button>
         </fieldset>
       )}

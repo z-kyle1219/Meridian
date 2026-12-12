@@ -607,7 +607,11 @@ export function previewPolishMaterials(runId: string, materials: {
   );
 }
 
-export function polishJobWorkflow(runId: string, action: { evidence?: string; accept?: boolean }) {
+export function polishJobWorkflow(runId: string, action: {
+  evidence?: string;
+  excerpts?: { source: string; text: string }[];
+  accept?: boolean;
+}) {
   return request<{
     stage: "evidence" | "review" | "done";
     plan: string[];

@@ -13,14 +13,21 @@ from .scoring import score_fit
 from .services import _job_input
 
 
+class ProjectExcerpt(BaseModel):
+    source: str = Field(min_length=1, max_length=1024)
+    text: str = Field(min_length=1, max_length=16000)
+
+
 class PolishAction(BaseModel):
     evidence: str | None = Field(default=None, max_length=4000)
+    excerpts: list[ProjectExcerpt] = Field(default_factory=list, max_length=4)
     accept: bool | None = None
 
 
 class PolishState(TypedDict, total=False):
     plan: list[str]
     evidence: str
+    excerpts: list[dict[str, str]]
     draft: dict
     accepted: bool
 
@@ -34,7 +41,8 @@ def build_graph(run, client, checkpointer):
         return {"plan": (result["must_gaps"] + result["gaps"])[:3]}
 
     def collect(state):
-        return {"evidence": interrupt({"stage": "evidence", "plan": state["plan"]})}
+        supplied = interrupt({"stage": "evidence", "plan": state["plan"]})
+        return supplied if isinstance(supplied, dict) else {"evidence": supplied}
 
     def write(state):
         blocks = blocks_from_profile(run.baseline["candidate"])
@@ -47,7 +55,11 @@ def build_graph(run, client, checkpointer):
                         "或任何针对某个 JD 的措辞，那是下一阶段的事", "或未获候选人材料支持的能力"
                     ),
                     user=user + "\n以下 JD 与缺口仅供选择表达重点，不能作为候选人事实或引用：\n"
-                    + json.dumps({"jd": run.jd, "gaps": state["plan"]}, ensure_ascii=False),
+                    + json.dumps({
+                        "jd": run.jd,
+                        "gaps": state["plan"],
+                        "project_context": state.get("excerpts", []),
+                    }, ensure_ascii=False),
                 )
 
         result = draft_resume(blocks, TargetedWriter())
@@ -116,6 +128,7 @@ def save_polish_result(session, run, state):
             "baseline_match_id": baseline["id"],
             "source_resume_id": baseline["source_resume_id"],
             "confirmed_evidence": evidence,
+            "confirmed_project_excerpts": state.get("excerpts", []),
             "comparison": {"before": before, "after": after},
         },
     )
@@ -179,7 +192,12 @@ def run_polish(run, client, action: PolishAction, *, session=None):
             graph.invoke({}, config)
         elif snapshot.interrupts:
             stage = snapshot.interrupts[0].value["stage"]
-            value = action.evidence if stage == "evidence" else action.accept
+            value = action.accept
+            if stage == "evidence":
+                value = None if action.evidence is None else {
+                    "evidence": action.evidence,
+                    "excerpts": [excerpt.model_dump() for excerpt in action.excerpts] if action.evidence.strip() else [],
+                }
             if value is not None:
                 graph.invoke(Command(resume=value), config)
         elif snapshot.next:
