@@ -338,8 +338,10 @@ def add_user(data: UserCreate, session: Session = Depends(_session)) -> UserRead
 
 
 @router.get("/users/{user_id}", response_model=UserRead)
-def read_user(user_id: str, session: Session = Depends(_session)) -> UserRead:
-    return UserRead.model_validate(_or_404(lambda: get_user(session, user_id)))
+def read_user(user_id: str, user: User = Depends(current_user)) -> UserRead:
+    if user_id != user.id:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    return UserRead.model_validate(user)
 
 
 @router.post("/profiles", response_model=ProfileRead, status_code=201)
