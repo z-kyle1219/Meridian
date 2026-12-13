@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Route } from "../App";
 import { confirmProfile, getProfile, type ApiProfile } from "../api";
 import Top from "../components/Top";
+import Avatar from "../components/Avatar";
 import JobScreenshot from "../components/JobScreenshot";
 import { useProfile } from "../store";
 import type { Employment } from "../types";
@@ -106,7 +107,38 @@ export default function PersonalSpace({ go, onProjectInterview }: {
   go: (route: Route) => void;
   onProjectInterview: (runId: string) => void;
 }) {
-  const { user, profile, patch } = useProfile();
+  const { user, profile, patch, setAvatar } = useProfile();
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState("");
+
+  async function uploadAvatar(file?: File) {
+    if (!file) return;
+    setAvatarError("");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setAvatarError("请选择 5 MB 以内的 JPG、PNG 或 WebP 图片。");
+      return;
+    }
+    setAvatarBusy(true);
+    try {
+      const bitmap = await createImageBitmap(file);
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 192;
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Canvas unavailable");
+        const side = Math.min(bitmap.width, bitmap.height);
+        context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 192, 192);
+        setAvatar(canvas.toDataURL("image/png"));
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      setAvatarError("头像保存失败，请换一张图片或检查浏览器存储设置。");
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
   const main = useRef<HTMLElement>(null);
   const { target } = profile;
 
@@ -126,7 +158,29 @@ export default function PersonalSpace({ go, onProjectInterview }: {
         <h1 className="h2">个人空间</h1>
         {user ? (
           <div key={profile.backendUserId}>
-            <p className="small mt-8">{user.name}{user.account && ` · ${user.account}`}</p>
+            <div className="row wrap mt-16" style={{ gap: 12 }}>
+              <Avatar user={user} large />
+              <p className="small">{user.name}{user.account && ` · ${user.account}`}</p>
+              <input ref={avatarInput} type="file" accept="image/jpeg,image/png,image/webp" hidden
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  void uploadAvatar(file);
+                }} />
+              <button className="pill sm" type="button" disabled={avatarBusy}
+                onClick={() => avatarInput.current?.click()}>
+                {avatarBusy ? "处理中…" : user.avatar ? "更换头像" : "上传头像"}
+              </button>
+              {user.avatar && <button className="linkish" type="button" disabled={avatarBusy} onClick={() => {
+                setAvatarError("");
+                try {
+                  setAvatar();
+                } catch {
+                  setAvatarError("恢复默认头像失败，请检查浏览器存储设置。");
+                }
+              }}>恢复默认头像</button>}
+            </div>
+            {avatarError && <p className="small warn mt-8" role="alert">{avatarError}</p>}
             <nav className="row wrap mt-24 space-nav" aria-label="个人空间区块">
               {SECTIONS.map(([id, label]) => (
                 <button key={id} className="pill sm" type="button" onClick={() => jump(id)}>{label}</button>

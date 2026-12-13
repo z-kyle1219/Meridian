@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import Avatar from "./Avatar";
 import { useProfile } from "../store";
 import type { Route } from "../App";
 
@@ -46,9 +47,7 @@ export default function UserBlock({ onLogin, go }: Props) {
         aria-label={`账户：${user.name}`}
         type="button"
       >
-        <span className="avatar" aria-hidden="true">
-          {user.name.slice(0, 1)}
-        </span>
+        <Avatar user={user} />
         <span className="account-name">{user.name}</span>
         <span className="caret" aria-hidden="true">
           ▾
@@ -58,9 +57,7 @@ export default function UserBlock({ onLogin, go }: Props) {
       {open && (
         <div className="account-pop" role="dialog" aria-label="账户">
           <div className="account-head">
-            <span className="avatar lg" aria-hidden="true">
-              {user.name.slice(0, 1)}
-            </span>
+            <Avatar user={user} large />
             <div style={{ flex: 1 }}>
               <div className="eyebrow">已登录</div>
               <div className="h3" style={{ fontSize: 15 }}>

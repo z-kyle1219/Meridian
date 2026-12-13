@@ -11,7 +11,9 @@ import { EMPTY_PROFILE, type InterviewResult, type Profile } from "./types";
 
 const STORAGE_KEY = "jobhunter.state.v2";
 
-export type SessionUser = { name: string; account?: string; id?: string };
+export type SessionUser = { name: string; account?: string; id?: string; avatar?: string };
+
+const avatarKey = (id: string) => `jobhunter.avatar.${id}`;
 
 type Persisted = {
   profile?: Partial<Profile>;
@@ -47,6 +49,7 @@ type Ctx = {
   toggleCompare: (id: string) => void;
   user: SessionUser | null;
   setUser: (next: SessionUser | null) => void;
+  setAvatar: (avatar?: string) => void;
   signIn: (session: AuthSession) => void;
   signOut: () => void;
   unlocked: boolean;
@@ -68,7 +71,15 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   function restoreAccount(account: SessionUser | null) {
     const saved = account?.id ? load(account.id) : {};
-    setUser(account);
+    let avatar: string | undefined;
+    if (account?.id) {
+      try {
+        avatar = window.localStorage.getItem(avatarKey(account.id)) ?? undefined;
+      } catch {
+        // Storage can be unavailable in private browsing.
+      }
+    }
+    setUser(account && { ...account, avatar });
     setProfile({
       ...EMPTY_PROFILE,
       ...saved.profile,
@@ -141,6 +152,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         ),
       user,
       setUser,
+      setAvatar: (avatar) => {
+        if (!user?.id) throw new Error("请先登录。");
+        const key = avatarKey(user.id);
+        if (avatar) window.localStorage.setItem(key, avatar);
+        else window.localStorage.removeItem(key);
+        setUser((current) => current && current.id === user.id ? { ...current, avatar } : current);
+      },
       signIn: (session) => {
         setToken(session.access_token);
         const account: SessionUser = {
