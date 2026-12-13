@@ -2,5 +2,5 @@ import type { Profile } from "./types";
 
 export function requireConfirmedProfile(profile: Profile): string {
   if (profile.backendProfileId) return profile.backendProfileId;
-  throw new Error("请先在档案页确认画像。");
+  throw new Error("请先在个人空间建立求职画像。");
 }

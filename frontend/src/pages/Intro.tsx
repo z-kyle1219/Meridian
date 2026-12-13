@@ -134,7 +134,7 @@ export default function Intro({ go }: Props) {
         <h2 className="h2 mt-8">先有账号，档案才存得住。</h2>
 
         <div className="auth-wrap mt-24">
-          <AuthForm onNext={() => go("upload")} />
+          <AuthForm onNext={() => go("personal-space")} />
         </div>
       </section>
 

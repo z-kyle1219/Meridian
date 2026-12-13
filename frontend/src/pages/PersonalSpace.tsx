@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Route } from "../App";
-import { getProfile, type ApiProfile } from "../api";
+import { confirmProfile, getProfile, type ApiProfile } from "../api";
 import Top from "../components/Top";
 import JobScreenshot from "../components/JobScreenshot";
 import { useProfile } from "../store";
@@ -15,7 +15,13 @@ const SECTIONS = [
   ["review", "面试报告"],
 ] as const;
 
-function ConfirmedPortrait({ profileId, onSetup }: { profileId?: string; onSetup: () => void }) {
+function ConfirmedPortrait({ onSetup }: { onSetup: () => void }) {
+  const { profile, patch } = useProfile();
+  const profileId = profile.backendProfileId;
+  const canSave = !!(profile.summary?.trim() || profile.skills?.length || profile.experiences?.length ||
+    profile.stories.trim() || profile.projects.length);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [saved, setSaved] = useState<ApiProfile | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -30,10 +36,30 @@ function ConfirmedPortrait({ profileId, onSetup }: { profileId?: string; onSetup
     return () => { active = false; };
   }, [profileId, attempt]);
 
+  async function save() {
+    setSaving(true);
+    setSaveError("");
+    try {
+      const result = await confirmProfile(profile);
+      patch({ backendProfileId: result.id, profileReviewed: true });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "画像保存失败。");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (!profileId) return (
     <div className="row wrap between mt-8" style={{ gap: 8 }}>
       <p className="small">暂无已确认的求职画像。</p>
-      <button type="button" className="pill sm" onClick={onSetup}>完善求职画像</button>
+      {canSave ? (
+        <button type="button" className="pill sm" disabled={saving} onClick={() => void save()}>
+          {saving ? "保存中…" : "用现有资料建立画像"}
+        </button>
+      ) : (
+        <button type="button" className="pill sm" onClick={onSetup}>添加简历或经历</button>
+      )}
+      {saveError && <p className="small warn" role="alert">{saveError}</p>}
     </div>
   );
   if (failed) return (
@@ -108,8 +134,7 @@ export default function PersonalSpace({ go, onProjectInterview }: {
             </nav>
             <section id="portrait" tabIndex={-1} aria-labelledby="portrait-heading">
               <h2 id="portrait-heading" className="h2">求职画像</h2>
-              <ConfirmedPortrait key={profile.backendProfileId} profileId={profile.backendProfileId}
-                onSetup={() => go("upload")} />
+              <ConfirmedPortrait key={profile.backendProfileId} onSetup={() => jump("materials")} />
             </section>
             <section id="materials" tabIndex={-1} aria-labelledby="materials-heading">
               <h2 id="materials-heading" className="h2">简历、项目与经历</h2>
@@ -136,6 +161,15 @@ export default function PersonalSpace({ go, onProjectInterview }: {
                     <option value="">不限</option>
                     {(["实习", "兼职", "全职", "合同"] as const).map((type) => <option key={type}>{type}</option>)}
                   </select>
+                </label>
+                <label className="field">
+                  <span>月薪下限（元）</span>
+                  <input type="number" min="0" step="1" value={target.salaryMin ?? ""} onChange={(event) => {
+                    const input = event.currentTarget;
+                    if (input.validity.valid) {
+                      patch({ target: { ...target, salaryMin: input.value === "" ? undefined : input.valueAsNumber } });
+                    }
+                  }} />
                 </label>
               </div>
               <JobScreenshot onProjectInterview={onProjectInterview} onSwitch={() => go("jobs")} />

@@ -22,6 +22,7 @@ export type Target = {
   role?: string;
   city?: string;
   employment?: Employment;
+  salaryMin?: number;
 };
 
 export type Profile = {

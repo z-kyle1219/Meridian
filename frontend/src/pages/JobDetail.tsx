@@ -316,11 +316,11 @@ export default function JobDetail({ go, jobId, onProjectInterview }: Props) {
               <div className="panel y mt-24">
                 <div className="eyebrow">还没有匹配分</div>
                 <p className="small mt-8">
-                  确认画像后即可测试匹配度。
+                  建立求职画像后即可测试匹配度。
                 </p>
                 <div className="row wrap mt-16" style={{ gap: 10 }}>
-                  <button className="pill solid" type="button" onClick={() => go("upload")}>
-                    去档案页
+                  <button className="pill solid" type="button" onClick={() => go("personal-space")}>
+                    前往个人空间
                   </button>
                   <button className="pill" type="button" onClick={() => go("home")}>
                     回主页登录

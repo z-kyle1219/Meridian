@@ -105,7 +105,6 @@ export default function App() {
       ) : route === "jobs" ? (
         <Jobs
           go={go}
-          onProjectInterview={openProjectInterview}
           onPick={(id) => {
             setJobId(id);
             go("job");

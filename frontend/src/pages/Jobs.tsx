@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Top from "../components/Top";
 import Band from "../components/Band";
-import JobScreenshot from "../components/JobScreenshot";
 import { useProfile } from "../store";
 import {
   ApiError,
@@ -13,19 +12,16 @@ import {
   type JobSearchResult,
 } from "../api";
 import {
-  EMPLOYMENT_OPTIONS,
   candidateScore,
   toJobView,
   type JobView,
   type Verify,
 } from "../jobs";
-import type { Employment } from "../types";
 import type { Route } from "../App";
 
 type Props = {
   go: (r: Route) => void;
   onPick: (id: string) => void;
-  onProjectInterview: (runId: string) => void;
 };
 
 type ApiState = "loading" | "ready" | "error";
@@ -44,15 +40,10 @@ function errText(err: unknown): string {
   return err instanceof Error ? err.message : "请求失败";
 }
 
-export default function Jobs({ go, onPick, onProjectInterview }: Props) {
-  const { profile, patch, compare } = useProfile();
-  const [editing, setEditing] = useState(false);
+export default function Jobs({ go, onPick }: Props) {
+  const { profile, compare } = useProfile();
   const [mode, setMode] = useState<SearchMode>("browse");
-  const [salary, setSalary] = useState("");
-  const [salaryMin, setSalaryMin] = useState<number | null>(null);
-  const [role, setRole] = useState(profile.target.role ?? "");
-  const [city, setCity] = useState(profile.target.city ?? "");
-  const [emp, setEmp] = useState<Employment | "">(profile.target.employment ?? "");
+  const salaryMin = profile.target.salaryMin ?? null;
   const profileId = profile.backendProfileId;
 
   const [jobs, setJobs] = useState<JobView[]>([]);
@@ -134,21 +125,6 @@ export default function Jobs({ go, onPick, onProjectInterview }: Props) {
   }, [jobs, mode, search]);
 
   const verified = rows.filter((row) => row.job.verify === "ok").length;
-  const hasTarget = !!(profile.target.city || profile.target.role);
-
-  function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    patch({
-      target: {
-        role: role.trim() || undefined,
-        city: city.trim() || undefined,
-        employment: emp || undefined,
-      },
-    });
-    setSalaryMin(salary ? Number(salary) : null);
-    setEditing(false);
-  }
-
   async function collect() {
     setCollecting(true);
     setNotice(null);
@@ -178,7 +154,6 @@ export default function Jobs({ go, onPick, onProjectInterview }: Props) {
       <main className="page">
         <div className="eyebrow">B 区 · 岗位</div>
         <h1 className="h1 mt-16">哪个值得投？</h1>
-        <JobScreenshot onProjectInterview={onProjectInterview} />
         <div id="job-search-modes" tabIndex={-1} className="row wrap mt-16" role="group" aria-label="岗位筛选模式" style={{ gap: 8 }}>
           {([
             ["browse", "仅浏览"],
@@ -193,7 +168,6 @@ export default function Jobs({ go, onPick, onProjectInterview }: Props) {
               onClick={() => {
                 if (mode !== value) setSearch(null);
                 setMode(value);
-                setEditing(value !== "browse");
               }}
             >
               {label}
@@ -201,9 +175,7 @@ export default function Jobs({ go, onPick, onProjectInterview }: Props) {
           ))}
         </div>
         {mode === "profile" && !profileId && (
-          <button className="pill mt-16" type="button" onClick={() => go("upload")}>
-            去档案页确认画像
-          </button>
+          <p className="small mt-16">建立求职画像后可按画像筛选。</p>
         )}
         <p className="lead">
           点进去看它为什么匹配，不只是给一个分。失效的岗位会留在名录里，划掉，但不抹掉。
@@ -214,6 +186,7 @@ export default function Jobs({ go, onPick, onProjectInterview }: Props) {
             <span className="tag">{profile.target.role ?? "方向待设定"}</span>
             <span className="tag">{profile.target.city ?? "不限城市"}</span>
             <span className="tag">{profile.target.employment ?? "不限类型"}</span>
+            {mode !== "browse" && salaryMin !== null && <span className="tag">月薪 ≥ {salaryMin} 元</span>}
             {search && <span className="tag mute">{search.candidates.length} 条入选</span>}
           </div>
           <div className="row wrap" style={{ gap: 8 }}>
@@ -225,47 +198,11 @@ export default function Jobs({ go, onPick, onProjectInterview }: Props) {
             >
               {collecting ? "采集中……" : "从来源采集"}
             </button>
-            {mode !== "browse" && <button className="pill sm" type="button" onClick={() => setEditing((v) => !v)}>
-              {editing ? "收起" : hasTarget ? "修改条件" : "设定条件"}
-            </button>}
+            <button className="pill sm" type="button" onClick={() => go("personal-space")}>
+              前往个人空间
+            </button>
           </div>
         </div>
-
-        {editing && (
-          <form className="panel mt-16" onSubmit={save}>
-            <div className="row wrap" style={{ gap: 16, alignItems: "flex-end" }}>
-              <label className="field" style={{ flex: "1 1 200px", marginTop: 0 }}>
-                <span>岗位方向</span>
-                <input value={role} onChange={(e) => setRole(e.target.value)} placeholder="前端开发" />
-              </label>
-              <label className="field" style={{ flex: "1 1 160px", marginTop: 0 }}>
-                <span>城市</span>
-                <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="上海" />
-              </label>
-              <label className="field" style={{ flex: "1 1 140px", marginTop: 0 }}>
-                <span>类型</span>
-                <select
-                  value={emp}
-                  onChange={(e) => setEmp(e.target.value as Employment | "")}
-                >
-                  <option value="">不限</option>
-                  {EMPLOYMENT_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.label}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field" style={{ flex: "1 1 140px", marginTop: 0 }}>
-                <span>月薪下限（元）</span>
-                <input type="number" min="0" step="1" value={salary} onChange={(e) => setSalary(e.target.value)} />
-              </label>
-              <button className="pill solid" type="submit">
-                保存
-              </button>
-            </div>
-          </form>
-        )}
 
         <div className="row between wrap mt-24" style={{ gap: 12 }}>
           <span className="fs-13 muted">
