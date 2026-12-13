@@ -478,7 +478,7 @@ export default function Upload({ go, embedded = false }: { go: (r: Route) => voi
           </aside>
         </div>
 
-        {profile.backendUserId && (
+        {!embedded && profile.backendUserId && (
           <section className="panel mt-24" aria-labelledby="profile-review-title">
             <h2 id="profile-review-title" className="h2">核对求职画像</h2>
             <fieldset disabled={busy || confirming}>
