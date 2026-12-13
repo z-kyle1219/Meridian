@@ -8,7 +8,7 @@ import type { Route } from "../App";
 
 type Status = { kind: "info" | "ok" | "err"; text: string };
 
-export default function Upload({ go }: { go: (r: Route) => void }) {
+export default function Upload({ go, embedded = false }: { go: (r: Route) => void; embedded?: boolean }) {
   const { profile, patch, user } = useProfile();
   const [urlOpen, setUrlOpen] = useState(false);
   const [url, setUrl] = useState("");
@@ -175,20 +175,25 @@ export default function Upload({ go }: { go: (r: Route) => void }) {
     setUrlOpen(false);
   }
 
+  const Content = embedded ? "div" : "main";
   return (
-    <div className="shell" id="main">
-      <Top
+    <div className={embedded ? undefined : "shell"} id={embedded ? undefined : "main"}>
+      {!embedded && <Top
         onHome={() => go("home")}
         back={{ label: "返回主页", onClick: () => go("home") }}
-      />
+      />}
 
-      <main className="page">
-        <div className="eyebrow">A 区 · 求职档案</div>
-        <h1 className="h1 mt-16">建立求职档案</h1>
-        <p className="lead">三块内容随时可改，离开自动保存。</p>
+      <Content className={embedded ? undefined : "page"}>
+        {!embedded && (
+          <>
+            <div className="eyebrow">A 区 · 求职档案</div>
+            <h1 className="h1 mt-16">建立求职档案</h1>
+            <p className="lead">三块内容随时可改，离开自动保存。</p>
+          </>
+        )}
 
         <div className="row wrap mt-32" style={{ gap: 40, alignItems: "flex-start" }}>
-          <div style={{ flex: "1 1 480px", minWidth: 360 }}>
+          <div style={{ flex: "1 1 480px", minWidth: 0 }}>
             {/* 01 简历 */}
             <section>
               <div className="row between wrap" style={{ gap: 12, alignItems: "baseline" }}>
@@ -460,20 +465,16 @@ export default function Upload({ go }: { go: (r: Route) => void }) {
                 </button>
               )}
             </div>
-            <button
-              className="linkish mt-8"
-              type="button"
-              onClick={() => go("jobs")}
-            >
+            {!embedded && <button className="linkish mt-8" type="button" onClick={() => go("jobs")}>
               目标岗位 / 城市 / 类型 → 去岗位页设定
-            </button>
-            <button
+            </button>}
+            {!embedded && <button
               className="linkish mt-8"
               type="button"
               onClick={() => go("profile-info")}
             >
               个人信息补全清单 →（后端按规则算的待补项）
-            </button>
+            </button>}
           </aside>
         </div>
 
@@ -515,7 +516,7 @@ export default function Upload({ go }: { go: (r: Route) => void }) {
           </section>
         )}
 
-        <div
+        {!embedded && <div
           className="row between wrap mt-48"
           style={{ gap: 16, borderTop: "1.5px solid var(--ink)", paddingTop: 18 }}
         >
@@ -523,10 +524,10 @@ export default function Upload({ go }: { go: (r: Route) => void }) {
           <button className="pill solid" onClick={() => go("home")} type="button">
             完成，返回主页
           </button>
-        </div>
-      </main>
+        </div>}
+      </Content>
 
-      <Band step={1} total={4} label={`简历 · 第 1 步 · 档案 ${done}/6`} />
+      {!embedded && <Band step={1} total={4} label={`简历 · 第 1 步 · 档案 ${done}/6`} />}
     </div>
   );
 }

@@ -80,30 +80,10 @@ export default function UserBlock({ onLogin, go }: Props) {
               type="button"
               onClick={() => {
                 setOpen(false);
-                go("profile-info");
+                go("personal-space");
               }}
             >
-              个人信息补全
-            </button>
-            <button
-              className="linkish"
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                go("upload");
-              }}
-            >
-              上传信息
-            </button>
-            <button
-              className="linkish"
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                go("report");
-              }}
-            >
-              查看报告
+              个人空间
             </button>
             <button
               className="linkish"

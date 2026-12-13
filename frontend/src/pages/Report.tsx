@@ -7,6 +7,7 @@ import type { Route } from "../App";
 
 type Props = {
   go: (r: Route) => void;
+  embedded?: boolean;
 };
 
 const VERDICT_LABEL: Record<string, string> = {
@@ -21,7 +22,7 @@ const VERDICT_CLASS: Record<string, string> = {
   unanswered: "tag red",
 };
 
-export default function Report({ go }: Props) {
+export default function Report({ go, embedded = false }: Props) {
   const { interview, evaluation, unlocked, setEvaluation, setInterview } = useProfile();
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -44,11 +45,12 @@ export default function Report({ go }: Props) {
     }
   }
 
+  const Content = embedded ? "div" : "main";
   return (
-    <div className="shell" id="main">
-      <Top onHome={() => go("home")} back={{ label: "返回主页", onClick: () => go("home") }} />
+    <div className={embedded ? undefined : "shell"} id={embedded ? undefined : "main"}>
+      {!embedded && <Top onHome={() => go("home")} back={{ label: "返回主页", onClick: () => go("home") }} />}
 
-      <main className="page">
+      <Content className={embedded ? undefined : "page"}>
         <div className="eyebrow">
           {interview?.company || interview?.jobTitle
             ? `${interview?.company ?? ""}${interview?.company && interview?.jobTitle ? " · " : ""}${
@@ -56,7 +58,7 @@ export default function Report({ go }: Props) {
               }`
             : "模拟面试"}
         </div>
-        <h1 className="h1 mt-16">面试报告</h1>
+        {!embedded && <h1 className="h1 mt-16">面试报告</h1>}
         <p className="lead">
           {evaluation
             ? `${answers.length} 题 · ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒 · 需求覆盖 ${coverage}%`
@@ -239,9 +241,9 @@ export default function Report({ go }: Props) {
             )}
           </>
         )}
-      </main>
+      </Content>
 
-      <Band
+      {!embedded && <Band
         step={4}
         total={4}
         label={
@@ -254,7 +256,7 @@ export default function Report({ go }: Props) {
               : { label: "解锁完整报告", onClick: () => go("purchase") }
             : { label: "去面试", onClick: () => go("interview") }
         }
-      />
+      />}
     </div>
   );
 }

@@ -923,6 +923,27 @@ textarea {
   border-top: 1px solid var(--line);
 }
 
+.personal-space {
+  overflow-wrap: anywhere;
+}
+
+.space-nav {
+  gap: 8px;
+}
+
+.personal-space > div > section {
+  border-top: 1px solid var(--line);
+  margin-top: 32px;
+  padding-top: 24px;
+  scroll-margin-top: calc(var(--top) + 12px);
+}
+
+.space-preferences {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
 /* ---------------- 全流程常驻账户入口 ---------------- */
 
 /* 挂在路由之外：开场到最后一屏，右上角始终有这个入口。

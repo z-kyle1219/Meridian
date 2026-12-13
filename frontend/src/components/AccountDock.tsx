@@ -34,7 +34,7 @@ export default function AccountDock({ go }: Props) {
         onClose={() => setLogin(false)}
         onNext={() => {
           setLogin(false);
-          go("upload");
+          go("personal-space");
         }}
       />
     </>

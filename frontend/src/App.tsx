@@ -15,6 +15,7 @@ import ResumeDraft from "./pages/ResumeDraft";
 import NewResume from "./pages/NewResume";
 import Purchase from "./pages/Purchase";
 import PersonalInfo from "./pages/PersonalInfo";
+import PersonalSpace from "./pages/PersonalSpace";
 import Placeholder from "./pages/Placeholder";
 
 /** 页面路由；profile-info 是后端「还缺什么」清单的入口 */
@@ -27,6 +28,7 @@ export type Route =
   | "resume-new"
   | "resume-update"
   | "profile-info"
+  | "personal-space"
   | "jobs"
   | "job"
   | "interview"
@@ -44,6 +46,7 @@ const TITLES: Record<Route, string> = {
   "resume-new": "生成新简历",
   "resume-update": "更新已有简历",
   "profile-info": "个人信息 · 补全清单",
+  "personal-space": "个人空间",
   jobs: "岗位 · 搜索结果",
   job: "岗位 · 匹配详情",
   interview: "面试 · 进行中",
@@ -97,6 +100,8 @@ export default function App() {
         <NewResume key={route} go={go} updating={route === "resume-update"} />
       ) : route === "profile-info" ? (
         <PersonalInfo go={go} />
+      ) : route === "personal-space" ? (
+        <PersonalSpace go={go} />
       ) : route === "jobs" ? (
         <Jobs
           go={go}

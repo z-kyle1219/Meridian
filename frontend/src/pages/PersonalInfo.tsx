@@ -15,6 +15,7 @@ import type { Route } from "../App";
 
 type Props = {
   go: (r: Route) => void;
+  embedded?: boolean;
 };
 
 type Form = {
@@ -39,7 +40,7 @@ function splitLinks(value: string): string[] {
     .filter(Boolean);
 }
 
-export default function PersonalInfo({ go }: Props) {
+export default function PersonalInfo({ go, embedded = false }: Props) {
   const { profile, user } = useProfile();
   const [form, setForm] = useState<Form>(EMPTY_FORM);
   const [pending, setPending] = useState<PendingField[]>([]);
@@ -49,7 +50,7 @@ export default function PersonalInfo({ go }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!profile.backendUserId) {
+    if (!profile.backendProfileId) {
       setState("nologin");
       return;
     }
@@ -84,7 +85,7 @@ export default function PersonalInfo({ go }: Props) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile.backendUserId]);
+  }, [profile.backendUserId, profile.backendProfileId]);
 
   async function save() {
     const profileId = profile.backendProfileId;
@@ -131,18 +132,27 @@ export default function PersonalInfo({ go }: Props) {
   const rest = pending.filter((item) => !EDITABLE.has(item.field));
   const blocking = pending.filter((item) => item.blocking).length;
 
+  const Content = embedded ? "div" : "main";
   return (
-    <div className="shell" id="main">
-      <Top onHome={() => go("home")} back={{ label: "返回主页", onClick: () => go("home") }} />
+    <div className={embedded ? undefined : "shell"} id={embedded ? undefined : "main"}>
+      {!embedded && <Top onHome={() => go("home")} back={{ label: "返回主页", onClick: () => go("home") }} />}
 
-      <main className="page">
-        <div className="eyebrow">A 区 · 个人信息</div>
-        <h1 className="h1 mt-16">补全清单</h1>
-        <p className="lead">
-          下面这些问题由后端按规则算出来：字段为空、经历没有时间、经历没有数字。不是模型猜的「你还缺什么」。
-        </p>
+      <Content className={embedded ? undefined : "page"}>
+        {!embedded && (
+          <>
+            <div className="eyebrow">A 区 · 个人信息</div>
+            <h1 className="h1 mt-16">补全清单</h1>
+            <p className="lead">
+              下面这些问题由后端按规则算出来：字段为空、经历没有时间、经历没有数字。不是模型猜的「你还缺什么」。
+            </p>
+          </>
+        )}
 
-        {state === "nologin" && (
+        {embedded && state === "nologin" && (
+          <p className="small mt-8">上传简历并确认求职画像后，即可补全个人资料。</p>
+        )}
+
+        {!embedded && state === "nologin" && (
           <div className="panel mt-32">
             <div className="eyebrow">还没有账户</div>
             <p className="h3 mt-8">补全清单挂在画像上</p>
@@ -309,14 +319,14 @@ export default function PersonalInfo({ go }: Props) {
             <p className="h3 mt-8">正在向后端读取待补项……</p>
           </div>
         )}
-      </main>
+      </Content>
 
-      <Band
+      {!embedded && <Band
         step={1}
         total={4}
         label={state === "ready" ? `个人信息 · 待补 ${pending.length} 项` : "个人信息 · 补全清单"}
         action={{ label: "去岗位页", onClick: () => go("jobs") }}
-      />
+      />}
     </div>
   );
 }
