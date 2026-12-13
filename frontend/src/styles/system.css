@@ -423,6 +423,17 @@ p {
   color: var(--ink);
 }
 
+#job-search-modes .pill[aria-pressed="false"]:hover {
+  background: var(--paper);
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+#job-search-modes .pill[aria-pressed="true"]:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
 .pill.y {
   background: var(--yellow);
   border-color: var(--ink);
