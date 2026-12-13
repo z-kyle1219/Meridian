@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Route } from "../App";
 import Top from "../components/Top";
+import JobScreenshot from "../components/JobScreenshot";
 import { useProfile } from "../store";
 import type { Employment } from "../types";
 import PersonalInfo from "./PersonalInfo";
@@ -10,11 +11,15 @@ import Upload from "./Upload";
 const SECTIONS = [
   ["materials", "简历与项目"],
   ["preferences", "求职偏好"],
+  ["target-job", "目标岗位"],
   ["details", "个人资料"],
   ["review", "面试报告"],
 ] as const;
 
-export default function PersonalSpace({ go }: { go: (route: Route) => void }) {
+export default function PersonalSpace({ go, onProjectInterview }: {
+  go: (route: Route) => void;
+  onProjectInterview: (runId: string) => void;
+}) {
   const { user, profile, patch } = useProfile();
   const main = useRef<HTMLElement>(null);
   const { target } = profile;
@@ -68,6 +73,10 @@ export default function PersonalSpace({ go }: { go: (route: Route) => void }) {
                   </select>
                 </label>
               </div>
+            </section>
+            <section id="target-job" tabIndex={-1} aria-labelledby="target-job-heading">
+              <h2 id="target-job-heading" className="h2">目标岗位</h2>
+              <JobScreenshot onProjectInterview={onProjectInterview} onSwitch={() => go("jobs")} />
             </section>
             <section id="details" tabIndex={-1} aria-labelledby="details-heading">
               <h2 id="details-heading" className="h2">个人资料与待补项</h2>

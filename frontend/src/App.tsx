@@ -101,7 +101,7 @@ export default function App() {
       ) : route === "profile-info" ? (
         <PersonalInfo go={go} />
       ) : route === "personal-space" ? (
-        <PersonalSpace go={go} />
+        <PersonalSpace go={go} onProjectInterview={openProjectInterview} />
       ) : route === "jobs" ? (
         <Jobs
           go={go}

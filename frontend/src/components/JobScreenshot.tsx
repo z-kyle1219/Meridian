@@ -12,7 +12,10 @@ const FIELDS = {
   requirements: "任职要求",
 } satisfies Record<keyof ScreenshotJD, string>;
 
-export default function JobScreenshot({ onProjectInterview }: { onProjectInterview: (runId: string) => void }) {
+export default function JobScreenshot({ onProjectInterview, onSwitch }: {
+  onProjectInterview: (runId: string) => void;
+  onSwitch?: () => void;
+}) {
   const { profile } = useProfile();
   const [run, setRun] = useState<JobWorkflow | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -107,7 +110,8 @@ export default function JobScreenshot({ onProjectInterview }: { onProjectIntervi
                 setRun(null);
                 setDraft(null);
                 setFile(null);
-                document.getElementById("job-search-modes")?.focus();
+                if (onSwitch) onSwitch();
+                else document.getElementById("job-search-modes")?.focus();
               }} />
             </div>
           )}
