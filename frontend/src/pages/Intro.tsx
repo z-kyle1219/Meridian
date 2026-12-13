@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import FlipWord from "../components/FlipWord";
 import AuthForm from "../components/AuthForm";
 import type { Route } from "../App";
@@ -26,89 +26,54 @@ const STEPS = [
   },
 ];
 
-const T_YELLOW = 1150;
-const T_MOVE = 1850;
+const BRAND = "JOB HUNTER";
+const BRAND_BEATS = [0, 1, 3, 5, 7, 9, 10, 11, 12];
+const ENTER_INTERVAL = 80;
 
-let introPlayed = false;
+function enterAt(beat: number): CSSProperties {
+  return { animationDelay: `${beat * ENTER_INTERVAL}ms` };
+}
 
 export default function Intro({ go }: Props) {
-  const [replay] = useState(() => introPlayed);
-  const [phase, setPhase] = useState<"cold" | "move" | "done">(replay ? "done" : "cold");
-  const [yellow, setYellow] = useState(replay);
-  const wordRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    if (replay) return;
-    introPlayed = true;
-
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce) {
-      setYellow(true);
-      setPhase("done");
-      return;
-    }
-
-    const el = wordRef.current;
-    if (!el) return;
-
-    const timers: number[] = [];
-    const raf = requestAnimationFrame(() => {
-      const r = el.getBoundingClientRect();
-      const dx = window.innerWidth / 2 - (r.left + r.width / 2);
-      const dy = window.innerHeight / 2 - (r.top + r.height / 2);
-      el.style.transition = "none";
-      el.style.transform = `translate(${dx}px, ${dy}px)`;
-      void el.offsetWidth;
-      el.style.transition = "";
-
-      timers.push(window.setTimeout(() => setYellow(true), T_YELLOW));
-      timers.push(
-        window.setTimeout(() => {
-          el.style.transform = "";
-          setPhase("move");
-        }, T_MOVE)
-      );
-      timers.push(window.setTimeout(() => setPhase("done"), T_MOVE + 900));
-    });
-
-    return () => {
-      cancelAnimationFrame(raf);
-      timers.forEach(clearTimeout);
-    };
-  }, [replay]);
 
   return (
-    <div className={`shell intro${yellow ? " is-yellow" : ""}`} data-phase={phase} id="main">
+    <div className="shell intro" id="main">
       <header className="top intro-top">
         <div className="row" style={{ gap: 12 }}>
           <span className="brand-mark" aria-hidden="true" />
-          <span className="mono" style={{ fontSize: 13, fontWeight: 700, letterSpacing: ".16em" }}>
-            JOB HUNTER
+          <span className="mono intro-brand">
+            <span className="intro-brand-label">{BRAND}</span>
+            <span aria-hidden="true">
+              {Array.from(BRAND.replace(" ", "")).map((letter, index) => (
+                <span key={index} className={`intro-enter intro-letter${index === 3 ? " word-start" : ""}`}
+                  style={enterAt(BRAND_BEATS[index])}>{letter}</span>
+              ))}
+            </span>
           </span>
         </div>
       </header>
 
       <section className="hero">
         <div className="hero-body">
-          <div className="hero-copy">
-            <div className="eyebrow">求职决策与执行平台</div>
+          <div className="intro-enter" style={enterAt(2)}>
+            <span className="eyebrow intro-badge"><span>求职决策与执行平台</span></span>
           </div>
 
-          <h1 className="word" ref={wordRef}>
-            <span className="plate">
-              <FlipWord text="JOB" delay={140} />
+          <h1 className="word" aria-label={BRAND}>
+            <span className="intro-enter" style={enterAt(4)} aria-hidden="true">
+              <FlipWord text="JOB" delay={4 * ENTER_INTERVAL} />
             </span>
-            <span className="plate p2">
-              <FlipWord text="HUNTER" delay={430} step={62} />
+            <span className="intro-enter" style={enterAt(6)} aria-hidden="true">
+              <FlipWord text="HUNTER" delay={6 * ENTER_INTERVAL} step={62} />
             </span>
           </h1>
 
           <div className="hero-tail">
-            <p className="lead">
+            <p className="lead intro-enter" style={enterAt(8)}>
               简历、岗位、面试，一条线。每屏只回答一个问题，每个结论都能翻到依据。
             </p>
 
-            <div className="scroll-cue" aria-hidden="true">
+            <div className="scroll-cue intro-enter" style={enterAt(13)} aria-hidden="true">
               <span className="cue-line" />
               向下看它怎么工作
             </div>

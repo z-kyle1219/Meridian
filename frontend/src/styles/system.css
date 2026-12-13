@@ -1083,78 +1083,69 @@ textarea {
   text-transform: uppercase;
 }
 
-/* 黄牌：从左往右抹开，先快后慢 */
-.plate {
+.intro-brand {
   position: relative;
-  display: inline-block;
-  padding: 0 0.07em 0.07em;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
 }
 
-.plate::before {
-  content: "";
+.intro-brand-label {
   position: absolute;
-  inset: 0;
-  background: var(--yellow);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 0.76s cubic-bezier(0.16, 1, 0.3, 1);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.plate.p2::before {
-  transition-delay: 0.09s;
+.intro-letter {
+  display: inline-block;
 }
 
-.is-yellow .plate::before {
-  transform: scaleX(1);
+.intro-letter.word-start {
+  margin-left: 0.5em;
 }
 
-.plate > * {
-  position: relative;
+.intro-badge {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
 }
 
-/* 归位：带一点过冲，落到最终位置后停住 */
-.word {
-  transition: transform 0.95s cubic-bezier(0.22, 1.14, 0.3, 1);
-  will-change: transform;
+.intro-enter {
+  animation: intro-enter 360ms ease-out both;
 }
 
-/* 开场期间只在正中显示标题，其余文字在归位时一起入场 */
-.intro .intro-top,
-.intro .hero-copy,
-.intro .hero-tail,
-.intro .login-strip {
-  transition:
-    opacity 0.7s ease,
-    transform 0.7s cubic-bezier(0.2, 0.7, 0.3, 1);
+@keyframes intro-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
-.intro .intro-top {
-  transition-delay: 0.04s;
+@supports (background-clip: text) {
+  .intro-badge > span {
+    background: linear-gradient(110deg, var(--ink) 35%, #24676d 48%, #78562a 53%, var(--ink) 65%);
+    background-size: 250% 100%;
+    background-position: 100% 0;
+    background-clip: text;
+    color: transparent;
+    animation: intro-shimmer 3.2s ease-in-out infinite;
+  }
 }
 
-.intro .hero-copy {
-  transition-delay: 0.12s;
+@keyframes intro-shimmer {
+  0%, 15% { background-position: 100% 0; }
+  65%, 100% { background-position: 0 0; }
 }
 
-.intro .hero-tail {
-  transition-delay: 0.2s;
-}
-
-.intro .login-strip {
-  transition-delay: 0.28s;
-}
-
-.intro[data-phase="cold"] .intro-top,
-.intro[data-phase="cold"] .hero-copy,
-.intro[data-phase="cold"] .hero-tail,
-.intro[data-phase="cold"] .login-strip {
-  opacity: 0;
-  transform: translateY(12px);
-}
-
-/* 还没入场的那条登录不可点，避免盲点 */
-.intro[data-phase="cold"] .login-strip {
-  pointer-events: none;
+@media (prefers-reduced-motion: reduce) {
+  .intro-enter,
+  .intro-badge > span,
+  .intro .cue-line {
+    animation-name: none;
+  }
 }
 
 /* 翻牌字 */
