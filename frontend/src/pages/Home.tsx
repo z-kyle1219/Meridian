@@ -1,8 +1,5 @@
-import { useState } from "react";
 import Top from "../components/Top";
 import Band from "../components/Band";
-import UserBlock from "../components/UserBlock";
-import LoginModal from "../components/LoginModal";
 import type { Route } from "../App";
 
 const DESTS: {
@@ -32,20 +29,9 @@ const DESTS: {
 ];
 
 export default function Home({ go }: { go: (r: Route) => void }) {
-  const [loginOpen, setLoginOpen] = useState(false);
-
   return (
     <div className="shell" id="main">
-      <Top
-        intro={() => go("intro")}
-        onHome={() => go("home")}
-        right={
-          <UserBlock
-            onLogin={() => setLoginOpen(true)}
-            go={go}
-          />
-        }
-      />
+      <Top intro={() => go("intro")} onHome={() => go("home")} />
 
       <main className="page tight">
         <div className="eyebrow">现场导视 / 今天先解决哪一步</div>
@@ -80,15 +66,6 @@ export default function Home({ go }: { go: (r: Route) => void }) {
         total={4}
         label="当前位置 · 还没有开始"
         action={{ label: "从简历开始 →", onClick: () => go("resume") }}
-      />
-
-      <LoginModal
-        open={loginOpen}
-        onClose={() => setLoginOpen(false)}
-        onNext={() => {
-          setLoginOpen(false);
-          go("upload");
-        }}
       />
     </div>
   );

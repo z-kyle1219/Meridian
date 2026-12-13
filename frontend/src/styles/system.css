@@ -923,6 +923,47 @@ textarea {
   border-top: 1px solid var(--line);
 }
 
+/* ---------------- 全流程常驻账户入口 ---------------- */
+
+/* 挂在路由之外：开场到最后一屏，右上角始终有这个入口。
+   滚动后收成纯头像圆，尽量不压正文，但一点就开。 */
+.account-dock {
+  position: fixed;
+  z-index: 30;
+  top: calc((var(--top) - 44px) / 2);
+  right: var(--pad);
+  display: flex;
+  align-items: center;
+}
+
+.account-dock .account-btn,
+.account-dock .pill.sm {
+  background: var(--paper);
+}
+
+.account-dock.is-stuck .account-name,
+.account-dock.is-stuck .caret {
+  display: none;
+}
+
+.account-dock.is-stuck .account-btn {
+  padding-right: 4px;
+}
+
+@media (max-width: 640px) {
+  .account-dock .account-name {
+    display: none;
+  }
+
+  .account-dock .account-btn {
+    padding-right: 6px;
+  }
+
+  .account-dock .account-pop {
+    width: min(320px, calc(100vw - 40px));
+  }
+}
+
 /* ---------------- 弹层 ---------------- */
 
 .scrim {

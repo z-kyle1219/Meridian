@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ProfileProvider } from "./store";
+import AccountDock from "./components/AccountDock";
 import Intro from "./pages/Intro";
 import Home from "./pages/Home";
 import Upload from "./pages/Upload";
@@ -120,6 +121,9 @@ export default function App() {
       ) : (
         <Placeholder title={TITLES[route] ?? "页面"} onBack={() => go("home")} go={go} />
       )}
+
+      {/* 账户入口挂在路由之外：哪一屏都有，随时能回个人空间 */}
+      <AccountDock go={go} />
     </ProfileProvider>
   );
 }
