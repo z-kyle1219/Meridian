@@ -31,6 +31,8 @@ env/
 *.db
 *.sqlite3
 *.log
+testing/runs/*
+!testing/runs/.gitkeep
 
 # Editor / OS
 .vscode/
