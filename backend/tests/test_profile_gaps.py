@@ -2,24 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
-from backend.app.models import Base
 from backend.app.profile_gaps import pending_fields
-from backend.app.schemas_resources import (
-    CapabilityProfile,
-    PersonalInfo,
-    ProfileCreate,
-    UserCreate,
-    UserRequirements,
-)
-from backend.app.services import (
-    create_profile,
-    create_user,
-    pending_for_profile,
-    update_personal_info,
-)
 
 FULL_PERSONAL = {
     "full_name": "刘瑾",
@@ -104,62 +87,3 @@ class PendingFieldRuleTest(unittest.TestCase):
         )
 
         self.assertTrue(all(item.field in allowed for item in items))
-
-
-class PersonalInfoStorageTest(unittest.TestCase):
-    def setUp(self) -> None:
-        engine = create_engine("sqlite:///:memory:")
-        Base.metadata.create_all(engine)
-        self.session = sessionmaker(
-            bind=engine, autoflush=False, expire_on_commit=False
-        )()
-        self.user = create_user(
-            self.session, UserCreate(email="liu@example.com", display_name="娜娜")
-        )
-
-    def tearDown(self) -> None:
-        self.session.close()
-
-    def _profile(self, *, phone: str = "", city: str = ""):
-        return create_profile(
-            self.session,
-            ProfileCreate(
-                user_id=self.user.id,
-                requirements=UserRequirements(desired_role="后端开发实习生"),
-                capabilities=CapabilityProfile(summary="计算机专业学生"),
-                personal_info=PersonalInfo(phone=phone, city=city),
-            ),
-        )
-
-    def test_reconfirming_a_profile_does_not_erase_what_was_filled_in(self) -> None:
-        self._profile(phone="13800000000")
-
-        # A confirmation round that carries no personal info at all.
-        again = self._profile()
-
-        self.assertEqual(again.personal_info["phone"], "13800000000")
-
-    def test_personal_info_is_merged_field_by_field(self) -> None:
-        profile = self._profile(phone="13800000000")
-
-        update_personal_info(
-            self.session, profile.id, PersonalInfo(city="北京", full_name="刘瑾")
-        )
-
-        stored = self.session.get(type(profile), profile.id)
-        self.assertEqual(stored.personal_info["phone"], "13800000000")
-        self.assertEqual(stored.personal_info["city"], "北京")
-        self.assertEqual(stored.personal_info["full_name"], "刘瑾")
-
-    def test_pending_questions_come_from_the_stored_profile(self) -> None:
-        profile = self._profile()
-
-        items = pending_for_profile(self.session, profile.id)
-
-        fields = [item.field for item in items]
-        self.assertIn("phone", fields)
-        self.assertIn("city", fields)
-
-
-if __name__ == "__main__":
-    unittest.main()

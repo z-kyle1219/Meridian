@@ -42,7 +42,7 @@ class CorsTest(unittest.IsolatedAsyncioTestCase):
     async def test_local_frontend_origin_is_allowed(self) -> None:
         response = await _request(
             "GET",
-            "/health",
+            "/openapi.json",
             [(b"origin", b"http://localhost:5173")],
         )
 
@@ -71,7 +71,7 @@ class CorsTest(unittest.IsolatedAsyncioTestCase):
         # PUT 是 /profiles/{id}/personal-info 要用的，不能只放 GET/POST
         self.assertEqual(
             response["headers"]["access-control-allow-methods"],
-            "GET, POST, PUT, OPTIONS",
+            "GET, POST, PUT, PATCH, OPTIONS",
         )
         allowed_headers = response["headers"]["access-control-allow-headers"].lower()
         self.assertIn("content-type", allowed_headers)
@@ -97,7 +97,7 @@ class CorsTest(unittest.IsolatedAsyncioTestCase):
     async def test_remote_origin_is_rejected(self) -> None:
         response = await _request(
             "GET",
-            "/health",
+            "/openapi.json",
             [(b"origin", b"https://untrusted.example")],
         )
 

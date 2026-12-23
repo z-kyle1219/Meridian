@@ -7,6 +7,8 @@ dist/
 .tarballs/
 
 # Python
+.tmp/pg-runtime/
+.tmp/meridian-pg/
 __pycache__/
 *.py[cod]
 *.egg-info/
