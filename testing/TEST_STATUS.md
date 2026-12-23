@@ -9,10 +9,10 @@
 | 维度 | 当前状态 |
 |---|---|
 | 所属阶段 | `Phase 1`（最小闭环） |
-| 当前所处切片 | `Slice 2`（代码已提交 `ed3f34e`；文字 PDF 与对话 L1–L4 PASS，扫描 PDF L2 PASS，视觉 API L4 未验证） |
+| 当前所处切片 | `Slice 2`（代码已提交 `ed3f34e`，v0.1 遗留代码与旧单测已在工作区清理完毕；文字 PDF 与对话 L1–L4 PASS，扫描 PDF L2 PASS，视觉 API L4 未验证） |
 | 下一目标切片 | `Slice 3`（GitHub 浅克隆与 ZIP 绑定、Python AST 静态解析候选核对） |
 | 数据库 Alembic Head | `0003_projects`（单 head，回退至 `0002_profile_intake` 再升级校验通过） |
-| 最近验收时间 | `2026-12-24 01:24 (UTC+8)` |
+| 最近验收时间 | `2026-12-24 02:07 (UTC+8)` |
 
 ---
 
@@ -20,9 +20,9 @@
 
 | 层级与门禁项 | 执行状态 | 结果摘要 | 原始输出文件（本地 `testing/runs/`） |
 |---|---|---|---|
-| **迁移校验** · Alembic 升降级 | PASS | `downgrade 0002_profile_intake` → `upgrade head` 退出码 `0`，`projects.source_change_id` 复合外键生效 | `testing/runs/latest-alembic.log` |
-| **L1 + L2** · Pytest 契约集 | PASS | `14 passed, 0 failed, 0 skipped`（`test_skeleton.py` + `test_cors.py` + `test_persona.py`） | `testing/runs/latest-pytest.log` |
-| **L3** · 前端类型与生产构建 | PASS | `tsc --noEmit && vite build` 退出码 `0`（31 modules transformed） | `testing/runs/latest-frontend-build.log` |
+| **迁移校验** · Alembic 升降级 | PASS | 本次未改动迁移脚本；沿用 `0003_projects` 回退至 `0002_profile_intake` 再升级通过记录 | `testing/runs/latest-alembic.log` |
+| **L1 + L2** · Pytest 全量契约集 | PASS | `15 passed, 0 failed, 0 skipped`（全量执行 `pytest -v`，含迁入的邮箱语法与归一化边界测试） | `testing/runs/latest-pytest.log` |
+| **L3** · 前端类型与生产构建 | PASS | `tsc --noEmit && vite build` 退出码 `0`；实测 `scripts/run_dev.ps1`（`18140`）与 Vite 开发服务（`18141`）代理 `/health`、`/api/v1/*` 连通开发库 | `testing/runs/latest-frontend-build.log` |
 | **L4** · 真依赖端到端冒烟 | PARTIAL | 文字 PDF 与对话 L4 PASS（真实中文 PDF + `.env` DeepSeek 在线抽取 `PROFILE`/`PROJECT` 候选、链接归一化与批量确认回显）；扫描 PDF L2 PASS，视觉 API L4 未验证（未配置 `JD_VISION_*`） | `testing/runs/latest-live-smoke.log` |
 
 ---
@@ -45,4 +45,3 @@
 ## 4. 当前已知风险与待办事项
 
 1. **视觉 OCR 实机配置提示**：扫描版 PDF（有效字符 `< 50`）的逐页 PNG 转码与多模态调用分支已在 L2 通过接口契约验证；本地 `.env` 当前仅配置了文本模型 `DEEPSEEK_API_KEY`，尚未填写 `JD_VISION_API_KEY` / `JD_VISION_MODEL`，真实上传纯图片扫描件时会按预期降级返回 `503` 提示配置视觉模型或手填。
-2. **v0.1 遗留文件待独立清理**：`backend/app/` 根目录、`frontend/src/pages/` 及 `backend/tests/` 下仍存留部分 v0.1 遗留代码与旧单测（且 `backend/app/core/auth.py` 仍引用了 `backend/app/auth.py` 中的 `clean_email`）。建议单独做一个清理 commit：先把 `clean_email` 及其邮箱语法测试迁入新版 `core`，再将 v0.1 死代码与旧单测成对移除。

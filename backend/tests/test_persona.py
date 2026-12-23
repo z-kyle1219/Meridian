@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import text
 
 from backend.app.core import llm_gateway
-from backend.app.core.auth import Actor
+from backend.app.core.auth import Credentials, Registration, clean_email
 from backend.app.core.config import database_url
 from backend.app.core.database import create_pool, create_session_factory
 from backend.app.core.security import read_token
@@ -418,3 +418,51 @@ def test_project_rejection_and_kind_guard(client):
     assert decision.status_code == 200
     assert decision.json()["revision"] == 0
     assert decision.json()["projects"] == []
+
+
+def test_email_normalization_and_typo_rejection(client):
+    from pydantic import ValidationError
+
+    typos = (
+        "",
+        "   ",
+        "test",
+        "123456",
+        "abc@",
+        "@.com",
+        "a@.com",
+        "test@.",
+        "a@b.",
+        "a@b..",
+        "a@@b.com",
+        "a b@c.com",
+        "a@b.c",
+        "a@b.c0m",
+        "a@b..com",
+        "a@-b.com",
+        "a@b-.com",
+        ".a@b.com",
+        "a.@b.com",
+        "a..b@c.com",
+        "a@b.com/x",
+    )
+    for bad in typos:
+        with pytest.raises(ValidationError):
+            Registration(email=bad, password="example-password")
+        with pytest.raises(ValidationError):
+            Credentials(email=bad, password="example-password")
+
+    for good in (
+        "  Buyer@Example.COM ",
+        "first.last+tag@sub.example.org",
+        "张三@例子.公司",
+    ):
+        assert clean_email(good) == good.strip().lower()
+
+    assert client.post("auth/register", json={"email": "a@.com", "password": uuid4().hex}).status_code == 422
+    password = uuid4().hex
+    mixed_email = f"  Student.{uuid4().hex[:8]}@Example.ORG  "
+    reg = client.post("auth/register", json={"email": mixed_email, "password": password})
+    assert reg.status_code == 201
+    login = client.post("auth/login", json={"email": mixed_email.strip().lower(), "password": password})
+    assert login.status_code == 200

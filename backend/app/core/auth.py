@@ -9,8 +9,36 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from ..auth import clean_email
 from .security import dummy_verify, hash_password, issue_token, read_token, verify_password
+
+_LOCAL_PUNCTUATION = frozenset("!#$%&'*+-/=?^_`{|}~.")
+
+
+def clean_email(value: str) -> str:
+    """Validate address grammar and normalize whitespace/case."""
+    email = value.strip().lower()
+    local, at, domain = email.partition("@")
+    if len(email) > 254 or not at or "@" in domain or not local or len(local) > 64:
+        raise ValueError("邮箱格式不正确")
+    if local.startswith(".") or local.endswith(".") or ".." in local:
+        raise ValueError("邮箱格式不正确")
+    if any(not (ch.isalnum() or ch in _LOCAL_PUNCTUATION) for ch in local):
+        raise ValueError("邮箱格式不正确")
+
+    labels = domain.split(".")
+    if len(labels) < 2:
+        raise ValueError("邮箱格式不正确")
+    for label in labels:
+        if not label or len(label) > 63:
+            raise ValueError("邮箱格式不正确")
+        if label.startswith("-") or label.endswith("-"):
+            raise ValueError("邮箱格式不正确")
+        if any(not (ch.isalnum() or ch == "-") for ch in label):
+            raise ValueError("邮箱格式不正确")
+    tld = labels[-1]
+    if len(tld) < 2 or not all(ch.isalpha() for ch in tld):
+        raise ValueError("邮箱格式不正确")
+    return email
 
 
 class Credentials(BaseModel):

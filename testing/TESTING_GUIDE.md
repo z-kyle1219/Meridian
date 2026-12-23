@@ -38,8 +38,6 @@ Meridian 新架构测试统一位于 `backend/tests/`，按核心层与业务模
 | `backend/tests/test_resume.py` | *（随 Slice 4 引入）* JD 预览核对、母版/定制版不可变历史、锁定项与 Typst PDF |
 | `backend/tests/test_interview.py` | *（随 Slice 6 引入）* 开场选题、双角色路由、幂等提交键、SSE 与异步复盘 |
 
-> **遗留测试说明**：若 `backend/tests/` 中仍存在未随旧模块一并清理的 v0.1 单测文件，不得将其计入 Meridian 切片契约通过数，亦不得模仿其同步客户端或旧 Schema 写法。
-
 ### 3.2 用例命名与依赖注入模式
 - **用例函数命名**：`test_<业务动作或场景>_<预期结果或防护约束>`（例如 `test_dirty_llm_output_sanitization_never_500s`、`test_race_and_rollback`）。
 - **禁止默认参数早绑定陷阱**：Service 层接收可替换模型/外部提取器时，默认参数必须写为 `extractor=None`，在函数体内执行 `active = extractor or default_extractor`，确保测试通过 `monkeypatch.setattr(module, "default_extractor", fake_fn)` 在完整 HTTP 调用链上生效。
@@ -53,7 +51,7 @@ Meridian 新架构测试统一位于 `backend/tests/`，按核心层与业务模
 | 门禁项 | 标准落盘文件 | 通过标准 |
 |---|---|---|
 | Alembic 升降级校验 | `testing/runs/latest-alembic.log` | `downgrade` → `upgrade head` 退出码为 `0`，单 head |
-| 后端契约与单元测试（L1 + L2） | `testing/runs/latest-pytest.log` | 指定 Meridian 测试集全部 `PASSED`，`0 skipped`，退出码 `0` |
+| 后端契约与单元测试（L1 + L2） | `testing/runs/latest-pytest.log` | `pytest` 全量执行全部 `PASSED`，`0 skipped`，退出码 `0` |
 | 前端类型与生产构建（L3） | `testing/runs/latest-frontend-build.log` | `npm run build`（含 `tsc --noEmit`）退出码 `0` |
 | 真依赖端到端冒烟（L4） | `testing/runs/latest-live-smoke.log` | 连接真实 `.env` 依赖与 `meridian_test` 跑通本切片核心闭环，退出码 `0` |
 

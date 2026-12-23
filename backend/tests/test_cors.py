@@ -40,17 +40,17 @@ async def _request(method: str, path: str, headers: list[tuple[bytes, bytes]]) -
 
 class CorsTest(unittest.IsolatedAsyncioTestCase):
     async def test_local_frontend_origin_is_allowed(self) -> None:
-        response = await _request(
-            "GET",
-            "/openapi.json",
-            [(b"origin", b"http://localhost:5173")],
-        )
-
-        self.assertEqual(response["status"], 200)
-        self.assertEqual(
-            response["headers"]["access-control-allow-origin"],
-            "http://localhost:5173",
-        )
+        for origin in (b"http://127.0.0.1:18141", b"http://localhost:18141", b"http://localhost:5173"):
+            response = await _request(
+                "GET",
+                "/openapi.json",
+                [(b"origin", origin)],
+            )
+            self.assertEqual(response["status"], 200)
+            self.assertEqual(
+                response["headers"]["access-control-allow-origin"],
+                origin.decode("latin-1"),
+            )
 
     async def test_post_preflight_includes_content_type(self) -> None:
         response = await _request(

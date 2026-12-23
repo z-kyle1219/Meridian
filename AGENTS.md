@@ -13,7 +13,7 @@
 | 测试编写红线、命令模板与落盘规范 | [testing/TESTING_GUIDE.md](testing/TESTING_GUIDE.md) | 编写或运行测试、执行真依赖冒烟前 |
 | 当前所处切片与最近一次验收快照 | [testing/TEST_STATUS.md](testing/TEST_STATUS.md) | 每次会话开始时读取；每次验收完成后**整表覆盖更新** |
 
-> **历史代码边界提示**：仓库当前处于 Meridian（PostgreSQL 16 + 模块化单体）重建期，旧版 v0.1 已归档于 Git 标签 `v0.1-hackathon` 与分支 `legacy/main-v0.1`。严禁模仿或引用 `backend/app/` 根目录及 `frontend/src/pages/`、`frontend/src/components/` 下尚未清理的 v0.1 同步/SQLite 遗留文件；现役与新增代码仅允许进入 `backend/app/main.py`、`backend/app/routes.py`、`backend/app/core/`、`backend/app/modules/`、`backend/app/workers/`、`backend/alembic/`、`backend/tests/` 以及 `frontend/src/main.tsx`、`frontend/src/meridian.*`（及其后续拆分模块）。
+> **架构目录边界**：旧版 v0.1 已归档于 Git 标签 `v0.1-hackathon` 与分支 `legacy/main-v0.1`，主分支已清理旧版同步/SQLite 代码与旧单测。现役与新增代码仅允许进入 `backend/app/main.py`、`backend/app/routes.py`、`backend/app/core/`、`backend/app/modules/`、`backend/app/workers/`、`backend/alembic/`、`backend/tests/` 以及 `frontend/src/main.tsx`、`frontend/src/meridian.*`（及其后续拆分模块），严禁从旧分支原样拷回同步阻塞或 SQLite 代码。
 
 ## 2. 切片推进强制工作流
 

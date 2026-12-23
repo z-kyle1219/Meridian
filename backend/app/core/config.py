@@ -8,10 +8,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def load_env() -> None:
-    """Load .env defaults without overriding explicit process environment variables."""
-    env_file = _REPO_ROOT / ".env"
-    if env_file.is_file():
-        load_dotenv(env_file, override=False)
+    """Load .env and .env.meridian.local defaults without overriding explicit env vars."""
+    for name in (".env", ".env.meridian.local"):
+        env_file = _REPO_ROOT / name
+        if env_file.is_file():
+            load_dotenv(env_file, override=False)
 
 
 def database_url() -> URL:
