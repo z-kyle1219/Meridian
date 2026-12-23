@@ -4,6 +4,8 @@ pydantic>=2,<3
 sqlalchemy>=2,<3
 alembic>=1.14,<2
 asyncpg>=0.30,<1
+argon2-cffi>=23.1,<26
+PyJWT>=2.10,<3
 # Parsing for the Career Agent input stage; imported lazily in chunking.py so
 # the API still starts when they are missing.
 pdfplumber>=0.11,<1

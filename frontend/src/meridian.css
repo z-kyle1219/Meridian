@@ -1,0 +1,37 @@
+body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; }
+.skip-link:not(:focus) { position: absolute; left: -9999px; }
+.meridian .columns { display: grid; grid-template-columns: 2fr 3fr; gap: 48px; }
+.meridian .columns > section { min-width: 0; }
+.meridian h1 { border-left: 9px solid #f6c700; padding-left: 12px; }
+.meridian .auth { margin: 40px auto; }
+.meridian .work .intake { margin: 0 0 32px; }
+.meridian form button[type=submit], .meridian form button:not([type]) { background: #f6c700; color: #111; font-weight: 600; }
+.meridian button:hover { filter: brightness(.94); }
+@media (max-width: 880px) { .meridian .columns { grid-template-columns: 1fr; gap: 0; } }
+.meridian { width: min(1040px, calc(100% - 40px)); margin: 0 auto; padding: 40px 0 80px; color: #171717; }
+.meridian header { border-bottom: 1px solid #d8d6cf; padding: 0 0 20px; margin-bottom: 28px; display: flex; align-items: end; justify-content: space-between; gap: 20px; }
+.meridian h1 { margin: 0; font-size: 32px; line-height: 1.1; }
+.meridian h2 { margin: 0; font-size: 22px; }
+.meridian h3 { margin: 0 0 16px; font-size: 17px; }
+.meridian p { margin: 7px 0 0; color: #666; }
+.meridian .work, .meridian .auth { padding: 26px 0; border-bottom: 1px solid #d8d6cf; }
+.meridian .auth { max-width: 430px; border: 0; }
+.meridian label { display: grid; gap: 7px; font-size: 14px; }
+.meridian input, .meridian textarea { box-sizing: border-box; width: 100%; border: 1px solid #a9a79e; padding: 11px 12px; border-radius: 3px; background: #fff; color: #171717; font: inherit; }
+.meridian button { min-height: 42px; padding: 9px 15px; border: 1px solid #171717; border-radius: 3px; background: #171717; color: #fff; font: inherit; cursor: pointer; }
+.meridian button:disabled { opacity: .55; cursor: wait; }
+.meridian button.plain { background: transparent; color: #171717; }
+.meridian button.secondary { background: #fff; color: #171717; }
+.meridian .auth { display: grid; gap: 18px; }
+.meridian .section-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 18px; }
+.meridian .profile-grid, .meridian .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.meridian .profile-grid > div { border-bottom: 1px solid #ddd; padding: 10px 0; display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.meridian .profile-grid span { font-size: 13px; color: #666; }
+.meridian .profile-grid strong { font-size: 15px; font-weight: 600; }
+.meridian .intake { display: grid; gap: 16px; margin-top: 28px; }
+.meridian .candidate { border-bottom: 1px solid #ddd; padding: 14px 0 20px; display: grid; gap: 14px; }
+.meridian .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.meridian .notice { padding: 12px; background: #eef6ed; color: #245c2c; }
+.meridian .error, .meridian [role=alert] { color: #a52323; }
+.meridian .empty { padding: 16px 0; }
+@media (max-width: 640px) { .meridian { width: min(100% - 28px, 1040px); padding-top: 24px; } .meridian .profile-grid, .meridian .form-grid { grid-template-columns: 1fr; } .meridian .top { align-items: center; } }

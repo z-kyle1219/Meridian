@@ -1,19 +1,25 @@
 import asyncio
+from uuid import uuid4
 from contextlib import asynccontextmanager
 
 from asyncpg import PostgresError
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from .core.database import create_pool
+from .core.database import create_pool, create_session_factory
+from .routes import router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     engine = create_pool()
     app.state.engine = engine
+    app.state.session_factory = create_session_factory(engine)
     try:
         yield
     finally:
@@ -21,6 +27,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Meridian", lifespan=lifespan)
+app.include_router(router, prefix="/api/v1")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
@@ -28,6 +35,18 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+@app.exception_handler(HTTPException)
+async def api_error(request: Request, exc: Exception):
+    if isinstance(exc, HTTPException):
+        status, message = exc.status_code, exc.detail
+    else:
+        status, message = 422, "请检查邮箱、密码长度及资料格式"
+    return JSONResponse(status_code=status, content={
+        "code": f"HTTP_{status}", "message": message, "request_id": str(uuid4())
+    })
 
 
 @app.get("/health")

@@ -15,3 +15,10 @@ def database_url() -> URL:
         password=os.environ["POSTGRES_PASSWORD"],
         host="127.0.0.1", port=int(os.getenv("MERIDIAN_PG_PORT", "5432")), database="meridian",
     )
+
+
+def auth_secret() -> str:
+    secret = os.getenv("MERIDIAN_AUTH_SECRET")
+    if not secret or len(secret) < 32:
+        raise ValueError("MERIDIAN_AUTH_SECRET must contain at least 32 characters")
+    return secret
