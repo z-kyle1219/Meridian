@@ -1,8 +1,301 @@
+import io
+import re
+from typing import Any
 from uuid import uuid4
-from fastapi import HTTPException
 
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from ...core.llm_gateway import (
+    LLMUnavailable,
+    extract_intake,
+    extract_profile_images,
+    sanitize_extraction,
+)
 from . import repository as repo
-from .schemas import Batch, Fields, Intake, Patch, Profile, Queue
+from .schemas import (
+    Batch,
+    Candidate,
+    ChatIntake,
+    ChatResult,
+    Fields,
+    Intake,
+    Patch,
+    Profile,
+    ProjectFields,
+    Queue,
+    ResumePreview,
+)
+
+MAX_TEXT_PDF_BYTES = 10 * 1024 * 1024
+MAX_TEXT_PDF_PAGES = 20
+MAX_OCR_PDF_BYTES = 5 * 1024 * 1024
+MAX_OCR_PDF_PAGES = 8
+OCR_TEXT_THRESHOLD = 50
+_MEANINGFUL_CHAR_RE = re.compile(r"[A-Za-z0-9\u4e00-\u9fff]")
+
+
+def _meaningful_char_count(text: str) -> int:
+    cleaned = re.sub(r"\(cid:\d+\)", "", text)
+    return len(_MEANINGFUL_CHAR_RE.findall(cleaned))
+
+
+def _parse_extracted_bundle(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]], str | None]:
+    """Validate and split raw extractor output into (profile_payload, project_payloads, ocr_text)."""
+    normalized = sanitize_extraction(raw)
+    try:
+        fields = Fields.model_validate(normalized["profile"])
+    except ValidationError as exc:
+        raise LLMUnavailable("AI 提取的基础资料格式异常，请手动补充") from exc
+
+    profile_payload = {
+        k: v
+        for k, v in fields.model_dump(mode="json").items()
+        if v is not None and v != [] and v != ""
+    }
+
+    project_payloads: list[dict[str, Any]] = []
+    for item in normalized["projects"]:
+        try:
+            validated_proj = ProjectFields.model_validate(item)
+            project_payloads.append(validated_proj.model_dump(mode="json"))
+        except ValidationError:
+            continue
+
+    return profile_payload, project_payloads, normalized.get("extracted_text")
+
+
+async def _persist_extracted_candidates(
+    db,
+    user,
+    *,
+    source_type: str,
+    profile_payload: dict[str, Any],
+    project_payloads: list[dict[str, Any]],
+) -> tuple[Any, int, list[Candidate]]:
+    profile = await get_profile(db, user, lock=True)
+    source = uuid4()
+    created_ids = []
+
+    if profile_payload:
+        cid = await repo.insert(
+            db,
+            user,
+            source,
+            profile.revision,
+            profile_payload,
+            source_type=source_type,
+            item_key="profile",
+        )
+        created_ids.append(cid)
+
+    for idx, proj in enumerate(project_payloads):
+        pid = await repo.insert_project_candidate(
+            db,
+            user,
+            source,
+            profile.revision,
+            proj,
+            source_type=source_type,
+            item_key=f"project:{idx}",
+        )
+        created_ids.append(pid)
+
+    rows = await repo.pending(db, user, created_ids) if created_ids else []
+    candidates = [Candidate.model_validate(dict(r)) for r in rows]
+    return source, profile.revision, candidates
+
+
+def _build_extraction_note(candidates: list[Candidate], *, used_ocr: bool = False) -> str:
+    if not candidates:
+        return "未识别到明确的档案字段或项目经历，请补充更具体的信息或在右侧手动填写。"
+    prof_cnt = sum(1 for c in candidates if c.kind == "PROFILE")
+    proj_cnt = sum(1 for c in candidates if c.kind == "PROJECT")
+    parts = []
+    if prof_cnt:
+        parts.append(f"{prof_cnt} 组基础资料")
+    if proj_cnt:
+        parts.append(f"{proj_cnt} 张项目卡片")
+    prefix = "已通过视觉 OCR 识别扫描件，生成 " if used_ocr else "已提取并生成 "
+    return f"{prefix}{'、'.join(parts)}待核对候选。资料确认前不会写入正式档案。"
+
+
+async def chat_intake(
+    data: ChatIntake,
+    extractor=None,
+    *,
+    db=None,
+    user=None,
+) -> ChatResult:
+    """Extract structured facts from chat; when db and user are provided, persist candidates."""
+    active_extractor = extractor or extract_intake
+    try:
+        raw = await active_extractor(data.message)
+        profile_payload, project_payloads, _ = _parse_extracted_bundle(raw)
+    except LLMUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+
+    fields = Fields.model_validate(profile_payload)
+    projects = [ProjectFields.model_validate(p) for p in project_payloads]
+
+    if db is not None and user is not None:
+        source, revision, candidates = await _persist_extracted_candidates(
+            db,
+            user,
+            source_type="CHAT",
+            profile_payload=profile_payload,
+            project_payloads=project_payloads,
+        )
+        return ChatResult(
+            turn=data.turn,
+            extracted=fields,
+            projects=projects,
+            candidates=candidates,
+            intake_id=source,
+            revision=revision,
+            note=_build_extraction_note(candidates),
+        )
+
+    return ChatResult(
+        turn=data.turn,
+        extracted=fields,
+        projects=projects,
+        note="请核对提取内容。资料不会在确认前写入正式档案。",
+    )
+
+
+async def chat_intake_to_queue(
+    db,
+    user,
+    data: ChatIntake,
+    extractor=None,
+) -> Intake:
+    result = await chat_intake(data, extractor, db=db, user=user)
+    return Intake(
+        intake_id=result.intake_id or uuid4(),
+        revision=result.revision or 0,
+        candidates=result.candidates,
+        extracted_text=data.message,
+        used_ocr=False,
+        turn=data.turn,
+        note=result.note,
+    )
+
+
+async def text_intake_to_queue(
+    db,
+    user,
+    raw_text: str,
+    *,
+    source_type: str = "RESUME_PDF",
+    extractor=None,
+) -> Intake:
+    active_extractor = extractor or extract_intake
+    try:
+        raw = await active_extractor(raw_text)
+        profile_payload, project_payloads, _ = _parse_extracted_bundle(raw)
+    except LLMUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+
+    source, revision, candidates = await _persist_extracted_candidates(
+        db,
+        user,
+        source_type=source_type,
+        profile_payload=profile_payload,
+        project_payloads=project_payloads,
+    )
+    return Intake(
+        intake_id=source,
+        revision=revision,
+        candidates=candidates,
+        extracted_text=raw_text,
+        used_ocr=False,
+        note=_build_extraction_note(candidates),
+    )
+
+
+async def resume_preview(
+    db,
+    user,
+    filename: str,
+    contents: bytes,
+    text_extractor=None,
+    image_extractor=None,
+) -> ResumePreview:
+    active_text_extractor = text_extractor or extract_intake
+    active_image_extractor = image_extractor or extract_profile_images
+    if len(contents) > MAX_TEXT_PDF_BYTES:
+        raise HTTPException(413, "简历文件不能超过 10 MB")
+    if not filename.lower().endswith(".pdf") or not contents.startswith(b"%PDF"):
+        raise HTTPException(415, "请上传 PDF 文件")
+
+    from pdfplumber import open as open_pdf
+
+    try:
+        with open_pdf(io.BytesIO(contents)) as pdf:
+            page_count = len(pdf.pages)
+            if page_count == 0:
+                raise HTTPException(422, "PDF 内容为空，请手动填写档案")
+            if page_count > MAX_TEXT_PDF_PAGES:
+                raise HTTPException(413, f"PDF 不能超过 {MAX_TEXT_PDF_PAGES} 页")
+            text = "\n\n".join((page.extract_text() or "").strip() for page in pdf.pages).strip()
+            used_ocr = _meaningful_char_count(text) < OCR_TEXT_THRESHOLD
+            images: list[bytes] = []
+            if used_ocr:
+                import pymupdf as fitz
+
+                if len(contents) > MAX_OCR_PDF_BYTES:
+                    raise HTTPException(413, "扫描版 PDF 不能超过 5 MB")
+                if page_count > MAX_OCR_PDF_PAGES:
+                    raise HTTPException(413, f"扫描版 PDF 最多支持 {MAX_OCR_PDF_PAGES} 页")
+                document = fitz.open(stream=contents, filetype="pdf")
+                try:
+                    for page in document:
+                        pixmap = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+                        images.append(pixmap.tobytes("png"))
+                finally:
+                    document.close()
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(422, "PDF 无法读取，请手动填写档案") from None
+
+    try:
+        raw = await (active_image_extractor(images) if used_ocr else active_text_extractor(text))
+        profile_payload, project_payloads, ocr_text = _parse_extracted_bundle(raw)
+    except LLMUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+
+    final_text = text if not used_ocr else (ocr_text or text)
+    source, revision, candidates = await _persist_extracted_candidates(
+        db,
+        user,
+        source_type="RESUME_PDF",
+        profile_payload=profile_payload,
+        project_payloads=project_payloads,
+    )
+    return ResumePreview(
+        intake_id=source,
+        revision=revision,
+        extracted_text=final_text,
+        candidates=candidates,
+        used_ocr=used_ocr,
+        note=_build_extraction_note(candidates, used_ocr=used_ocr),
+    )
+
+
+async def project_candidate(db, user, project: ProjectFields):
+    profile = await get_profile(db, user, lock=True)
+    source = uuid4()
+    candidate_id = await repo.insert_project_candidate(
+        db,
+        user,
+        source,
+        profile.revision,
+        project.model_dump(mode="json"),
+    )
+    row = (await repo.pending(db, user, [candidate_id]))[0]
+    return source, Candidate.model_validate(dict(row))
 
 
 async def initialize(db, user):
@@ -13,51 +306,98 @@ async def get_profile(db, user, lock=False) -> Profile:
     row = await repo.profile(db, user, lock)
     if not row:
         raise HTTPException(401, "请重新登录")
-    return Profile.model_validate(row)
+    projects = await repo.list_projects(db, user)
+    data = dict(row)
+    data["projects"] = projects
+    return Profile.model_validate(data)
 
 
 async def intake(db, user, data: Patch) -> Intake:
     profile = await get_profile(db, user, lock=True)
     source = uuid4()
     payload = data.model_dump(mode="json", exclude_unset=True)
-    candidate = await repo.insert(db, user, source, profile.revision, payload)
-    return Intake(intake_id=source, revision=profile.revision,
-                  candidates=await repo.pending(db, user, [candidate]))
+    candidate_id = await repo.insert(db, user, source, profile.revision, payload)
+    rows = await repo.pending(db, user, [candidate_id])
+    return Intake(
+        intake_id=source,
+        revision=profile.revision,
+        candidates=[Candidate.model_validate(dict(r)) for r in rows],
+        note="手填资料已加入待核对列表。",
+    )
 
 
 async def candidates(db, user) -> Queue:
     profile = await get_profile(db, user, lock=True)
-    return Queue(revision=profile.revision, candidates=await repo.pending(db, user))
+    rows = await repo.pending(db, user)
+    return Queue(
+        revision=profile.revision,
+        candidates=[Candidate.model_validate(dict(r)) for r in rows],
+    )
 
 
 async def decide(db, user, batch: Batch) -> Profile:
     profile = await get_profile(db, user, lock=True)
-    if any(d.action == "CONFIRM" for d in batch.decisions) and profile.revision != batch.revision:
+    has_confirm = any(d.action == "CONFIRM" for d in batch.decisions)
+    if has_confirm and profile.revision != batch.revision:
         raise HTTPException(409, "档案已更新，请重新核对")
+
     decisions = {d.id: d for d in batch.decisions}
     if len(decisions) != len(batch.decisions):
         raise HTTPException(422, "候选重复")
+
     rows = await repo.pending(db, user, list(decisions))
     if len(rows) != len(decisions):
         raise HTTPException(404, "待核对记录不存在")
-    changes = {}
+
+    profile_changes: dict[str, Any] = {}
+    confirmed_any = False
+
     for row in rows:
         decision = decisions[row.id]
-        payload = row.payload
+        if decision.kind != row.kind:
+            raise HTTPException(422, "候选类型不匹配")
+
+        payload = dict(row.payload)
         if decision.action == "REJECT":
-            if decision.edited_payload:
-                raise HTTPException(422, "拒绝时不能编辑")
             await repo.resolve(db, user, row.id, "REJECTED", payload)
             continue
+
         if row.base_revision != profile.revision:
             raise HTTPException(409, "候选已过期，请重新提交资料")
+
         if decision.edited_payload:
-            payload = payload | decision.edited_payload.model_dump(mode="json", exclude_unset=True)
-        if changes.keys() & payload.keys():
+            payload = payload | decision.edited_payload
+
+        if row.kind == "PROJECT":
+            try:
+                validated_proj = ProjectFields.model_validate(payload).model_dump(mode="json")
+            except ValidationError:
+                raise HTTPException(422, "项目字段格式无效，请检查项目名称和字段长度") from None
+            project_id = await repo.create_project(db, user, validated_proj, row.id)
+            await repo.resolve(db, user, row.id, "CONFIRMED", validated_proj, target_id=project_id)
+            confirmed_any = True
+            continue
+
+        try:
+            validated_patch = Patch.model_validate(payload).model_dump(
+                mode="json", exclude_unset=True
+            )
+        except ValidationError:
+            raise HTTPException(422, "档案字段格式无效，请检查网址和字段长度") from None
+
+        if profile_changes.keys() & validated_patch.keys():
             raise HTTPException(409, "同一字段有多个候选，请分开处理")
-        changes.update(payload)
-        await repo.resolve(db, user, row.id, "CONFIRMED", payload)
-    if changes:
-        fields = profile.model_dump(mode="json", include=set(Fields.model_fields))
-        await repo.save(db, user, fields | changes)
+
+        profile_changes.update(validated_patch)
+        await repo.resolve(db, user, row.id, "CONFIRMED", validated_patch)
+        confirmed_any = True
+
+    if confirmed_any:
+        merged_fields = profile.model_dump(mode="json", include=set(Fields.model_fields)) | profile_changes
+        all_projects = await repo.list_projects(db, user)
+        projects_snapshot = [
+            {**p, "id": str(p["id"])} for p in all_projects
+        ]
+        await repo.save_formal_state(db, user, merged_fields, projects_snapshot)
+
     return await get_profile(db, user)

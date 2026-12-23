@@ -3,8 +3,10 @@ from sqlalchemy import text
 
 
 async def initialize(db, user):
-    await db.execute(text("INSERT INTO user_profiles(user_id) VALUES (:uid)"),
-                     {"uid": user.user_id})
+    await db.execute(
+        text("INSERT INTO user_profiles(user_id) VALUES (:uid)"),
+        {"uid": user.user_id},
+    )
 
 
 async def profile(db, user, lock=False):
@@ -18,6 +20,21 @@ async def profile(db, user, lock=False):
     if lock:
         query += " FOR UPDATE"
     return (await db.execute(text(query), {"uid": user.user_id})).mappings().first()
+
+
+async def list_projects(db, user):
+    rows = (
+        await db.execute(
+            text("""
+                SELECT id, name, role, description, tech_stack, actions, metrics
+                FROM projects
+                WHERE user_id=:uid
+                ORDER BY created_at ASC, id ASC
+            """),
+            {"uid": user.user_id},
+        )
+    ).mappings().all()
+    return [dict(row) for row in rows]
 
 
 async def pending(db, user, ids=None):
@@ -34,27 +51,139 @@ async def pending(db, user, ids=None):
     return (await db.execute(text(query), {"uid": user.user_id, "ids": ids})).mappings().all()
 
 
-async def insert(db, user, source, revision, payload):
-    return await db.scalar(text("""
-        INSERT INTO profile_changes(user_id,kind,source_type,source_id,item_key,base_revision,payload)
-        VALUES (:uid,'PROFILE','INTAKE',:source,'profile',:rev,CAST(:data AS jsonb))
-        RETURNING id
-    """), dict(uid=user.user_id, source=source, rev=revision, data=json.dumps(payload)))
+async def insert_candidate(
+    db,
+    user,
+    *,
+    kind: str,
+    source_type: str,
+    source_id,
+    item_key: str,
+    revision: int,
+    payload: dict,
+):
+    return await db.scalar(
+        text("""
+            INSERT INTO profile_changes(
+                user_id, kind, source_type, source_id, item_key, base_revision, payload
+            )
+            VALUES (
+                :uid, :kind, :source_type, :source, :item_key, :rev, CAST(:data AS jsonb)
+            )
+            RETURNING id
+        """),
+        dict(
+            uid=user.user_id,
+            kind=kind,
+            source_type=source_type,
+            source=source_id,
+            item_key=item_key,
+            rev=revision,
+            data=json.dumps(payload),
+        ),
+    )
 
 
-async def resolve(db, user, candidate, status, payload):
-    await db.execute(text("""
-        UPDATE profile_changes SET confirmation_status=:status, decided_at=now(),
-            payload=CAST(:data AS jsonb) WHERE user_id=:uid AND id=:id
-    """), dict(uid=user.user_id, id=candidate, status=status, data=json.dumps(payload)))
+async def insert(db, user, source, revision, payload, source_type="INTAKE", item_key="profile"):
+    return await insert_candidate(
+        db,
+        user,
+        kind="PROFILE",
+        source_type=source_type,
+        source_id=source,
+        item_key=item_key,
+        revision=revision,
+        payload=payload,
+    )
 
 
-async def save(db, user, merged):
-    await db.execute(text("""
-        UPDATE user_profiles SET school=:school,major=:major,grade=:grade,city=:city,
-            github_url=:github_url,target_directions=:target_directions,
-            campus_experiences=CAST(:experiences AS jsonb),
-            persona_snapshot=CAST(:snapshot AS jsonb),revision=revision+1,updated_at=now()
-        WHERE user_id=:uid
-    """), dict(**merged, uid=user.user_id, experiences=json.dumps(merged["campus_experiences"]),
-               snapshot=json.dumps({"profile": merged})))
+async def insert_project_candidate(
+    db,
+    user,
+    source,
+    revision,
+    payload,
+    source_type="MANUAL_PROJECT",
+    item_key="project",
+):
+    return await insert_candidate(
+        db,
+        user,
+        kind="PROJECT",
+        source_type=source_type,
+        source_id=source,
+        item_key=item_key,
+        revision=revision,
+        payload=payload,
+    )
+
+
+async def resolve(db, user, candidate, status, payload, target_id=None):
+    await db.execute(
+        text("""
+            UPDATE profile_changes
+            SET confirmation_status=:status,
+                decided_at=now(),
+                target_id=COALESCE(:target_id, target_id),
+                payload=CAST(:data AS jsonb)
+            WHERE user_id=:uid AND id=:id
+        """),
+        dict(
+            uid=user.user_id,
+            id=candidate,
+            status=status,
+            target_id=target_id,
+            data=json.dumps(payload),
+        ),
+    )
+
+
+async def create_project(db, user, payload, source_change_id):
+    return await db.scalar(
+        text("""
+            INSERT INTO projects(
+                user_id, name, role, description, tech_stack, actions, metrics, source_change_id
+            )
+            VALUES (
+                :uid, :name, :role, :description, :tech_stack,
+                CAST(:actions AS jsonb), CAST(:metrics AS jsonb), :source_change_id
+            )
+            RETURNING id
+        """),
+        dict(
+            uid=user.user_id,
+            name=payload["name"],
+            role=payload.get("role"),
+            description=payload.get("description", ""),
+            tech_stack=payload.get("tech_stack", []),
+            actions=json.dumps(payload.get("actions", [])),
+            metrics=json.dumps(payload.get("metrics", {})),
+            source_change_id=source_change_id,
+        ),
+    )
+
+
+async def save_formal_state(db, user, merged_profile: dict, projects_snapshot: list[dict]):
+    snapshot = {"profile": merged_profile, "projects": projects_snapshot}
+    await db.execute(
+        text("""
+            UPDATE user_profiles
+            SET school=:school,
+                major=:major,
+                grade=:grade,
+                city=:city,
+                github_url=:github_url,
+                target_directions=:target_directions,
+                campus_experiences=CAST(:experiences AS jsonb),
+                persona_snapshot=CAST(:snapshot AS jsonb),
+                revision=revision+1,
+                updated_at=now()
+            WHERE user_id=:uid
+        """),
+        dict(
+            **merged_profile,
+            uid=user.user_id,
+            experiences=json.dumps(merged_profile["campus_experiences"]),
+            snapshot=json.dumps(snapshot),
+        ),
+    )
