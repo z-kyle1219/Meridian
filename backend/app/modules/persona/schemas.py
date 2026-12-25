@@ -104,18 +104,81 @@ class Profile(Fields):
 
 
 class Evidence(DTO):
-    source_type: Literal["INTAKE", "CHAT", "RESUME_PDF", "MANUAL_PROJECT"]
+    source_type: Literal["INTAKE", "CHAT", "RESUME_PDF", "MANUAL_PROJECT", "REPO_SCAN"]
     source_id: UUID
     item_key: str
 
 
+class TopModule(DTO):
+    path: str
+    display_name: str
+    role: str
+    highlights: list[str]
+
+
+class RepoScanSummary(DTO):
+    primary_dir: str
+    core_file_count: int
+    skipped_aux_count: int = 0
+    detected_stack: list[str] = Field(default_factory=list)
+    verified_stack: list[str] = Field(default_factory=list)
+    unverified_stack: list[str] = Field(default_factory=list)
+    top_modules: list[TopModule] = Field(default_factory=list)
+
+
+class RepoStatus(DTO):
+    repo_id: UUID
+    project_id: UUID
+    project_name: str
+    source_type: Literal["GITHUB_URL", "ZIP_UPLOAD"]
+    repo_url: str
+    scan_status: Literal["PENDING", "PROCESSING", "DONE", "FAILED"]
+    confirmation_status: Literal["PENDING_USER", "CONFIRMED", "REJECTED"]
+    scanned_at: Any
+    summary: RepoScanSummary | None = None
+    ast_skeleton: list[dict]
+    error: dict | None
+
+
+class WorkspaceProfile(Profile):
+    project_repos: list[RepoStatus] = Field(default_factory=list)
+
+
+class RepoAccepted(DTO):
+    repo_id: UUID
+    scan_status: Literal["PENDING"] = "PENDING"
+
+
+class Spot(DTO):
+    id: UUID
+    skill_tag: str
+    severity: int = Field(ge=1, le=5)
+    status: str
+    expected_standard: str
+    action_item: str
+    evidence: Evidence
+
+
+class CodeFact(DTO):
+    project_id: UUID
+    evidence: Evidence
+    content: str
+    skill_tags: list[str]
+
+
+class Context(DTO):
+    profile: Profile
+    spots: list[Spot] = Field(default_factory=list)
+    code: list[CodeFact] = Field(default_factory=list)
+
+
 class Candidate(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT"]
+    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN"]
     evidence: Evidence
     payload: dict
     confirmation_status: Literal["PENDING_USER"]
-    base_revision: int
+    base_revision: int | None
 
 
 class ResumePreview(DTO):
@@ -151,12 +214,14 @@ class ChatEnvelope(DTO):
 
 class Decision(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT"]
+    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN"]
     action: Literal["CONFIRM", "REJECT"]
     edited_payload: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def validate_payload_by_kind(self):
+        if self.kind == "REPO_SCAN" and self.edited_payload is not None:
+            raise ValueError("扫描结果不可编辑")
         if self.action == "REJECT":
             if self.edited_payload is not None:
                 raise ValueError("拒绝时不能编辑")

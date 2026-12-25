@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from ...core.llm_gateway import (
     LLMUnavailable,
@@ -12,12 +13,15 @@ from ...core.llm_gateway import (
     extract_profile_images,
     sanitize_extraction,
 )
-from . import repository as repo
+from . import repos, repository as repo, scanner
 from .schemas import (
     Batch,
     Candidate,
     ChatIntake,
     ChatResult,
+    CodeFact,
+    Context,
+    Evidence,
     Fields,
     Intake,
     Patch,
@@ -327,8 +331,8 @@ async def intake(db, user, data: Patch) -> Intake:
 
 
 async def candidates(db, user) -> Queue:
-    profile = await get_profile(db, user, lock=True)
-    rows = await repo.pending(db, user)
+    profile = await get_profile(db, user, lock=False)
+    rows = [*await repo.pending(db, user), *await repos.pending(db, user)]
     return Queue(
         revision=profile.revision,
         candidates=[Candidate.model_validate(dict(r)) for r in rows],
@@ -338,14 +342,19 @@ async def candidates(db, user) -> Queue:
 async def decide(db, user, batch: Batch) -> Profile:
     profile = await get_profile(db, user, lock=True)
     has_confirm = any(d.action == "CONFIRM" for d in batch.decisions)
-    if has_confirm and profile.revision != batch.revision:
+    if (has_confirm or any(d.kind == "REPO_SCAN" for d in batch.decisions)) and profile.revision != batch.revision:
         raise HTTPException(409, "档案已更新，请重新核对")
 
     decisions = {d.id: d for d in batch.decisions}
     if len(decisions) != len(batch.decisions):
         raise HTTPException(422, "候选重复")
 
-    rows = await repo.pending(db, user, list(decisions))
+    scans = [d.id for d in batch.decisions if d.kind == "REPO_SCAN"]
+    change_ids = [key for key in decisions if key not in scans]
+    rows = [
+        *(await repo.pending(db, user, change_ids) if change_ids else []),
+        *(await repos.pending(db, user, scans) if scans else []),
+    ]
     if len(rows) != len(decisions):
         raise HTTPException(404, "待核对记录不存在")
 
@@ -353,28 +362,37 @@ async def decide(db, user, batch: Batch) -> Profile:
     confirmed_any = False
 
     for row in rows:
-        decision = decisions[row.id]
-        if decision.kind != row.kind:
+        row_id = row["id"]
+        row_kind = row["kind"]
+        decision = decisions[row_id]
+        if decision.kind != row_kind:
             raise HTTPException(422, "候选类型不匹配")
 
-        payload = dict(row.payload)
+        payload = dict(row["payload"])
+        if row_kind == "REPO_SCAN":
+            if decision.edited_payload is not None:
+                raise HTTPException(422, "扫描结果不可编辑")
+            confirmed = decision.action == "CONFIRM"
+            await repos.decide(db, user, row_id, "CONFIRMED" if confirmed else "REJECTED")
+            confirmed_any |= confirmed
+            continue
         if decision.action == "REJECT":
-            await repo.resolve(db, user, row.id, "REJECTED", payload)
+            await repo.resolve(db, user, row_id, "REJECTED", payload)
             continue
 
-        if row.base_revision != profile.revision:
+        if row["base_revision"] != profile.revision:
             raise HTTPException(409, "候选已过期，请重新提交资料")
 
         if decision.edited_payload:
             payload = payload | decision.edited_payload
 
-        if row.kind == "PROJECT":
+        if row_kind == "PROJECT":
             try:
                 validated_proj = ProjectFields.model_validate(payload).model_dump(mode="json")
             except ValidationError:
                 raise HTTPException(422, "项目字段格式无效，请检查项目名称和字段长度") from None
-            project_id = await repo.create_project(db, user, validated_proj, row.id)
-            await repo.resolve(db, user, row.id, "CONFIRMED", validated_proj, target_id=project_id)
+            project_id = await repo.create_project(db, user, validated_proj, row_id)
+            await repo.resolve(db, user, row_id, "CONFIRMED", validated_proj, target_id=project_id)
             confirmed_any = True
             continue
 
@@ -389,7 +407,7 @@ async def decide(db, user, batch: Batch) -> Profile:
             raise HTTPException(409, "同一字段有多个候选，请分开处理")
 
         profile_changes.update(validated_patch)
-        await repo.resolve(db, user, row.id, "CONFIRMED", validated_patch)
+        await repo.resolve(db, user, row_id, "CONFIRMED", validated_patch)
         confirmed_any = True
 
     if confirmed_any:
@@ -398,6 +416,79 @@ async def decide(db, user, batch: Batch) -> Profile:
         projects_snapshot = [
             {**p, "id": str(p["id"])} for p in all_projects
         ]
-        await repo.save_formal_state(db, user, merged_fields, projects_snapshot)
+        confirmed_repos = await repos.confirmed(db, user)
+        repos_snapshot = [
+            {
+                "repo_id": str(r["id"]),
+                "project_id": str(r["project_id"]),
+                "source_type": r["source_type"],
+                "repo_url": r["repo_url"],
+                "summary": scanner.build_scan_summary(
+                    r["ast_skeleton"] or [],
+                    None,
+                    r["code_red_flags"] or [],
+                ),
+            }
+            for r in confirmed_repos
+        ]
+        await repo.save_formal_state(db, user, merged_fields, projects_snapshot, repos_snapshot)
 
     return await get_profile(db, user)
+
+
+def _matches_skill_filter(fact: dict[str, Any], wanted_tags: set[str]) -> bool:
+    if not wanted_tags:
+        return True
+    fact_tags = {str(t).lower() for t in (fact.get("tags") or ["python"])}
+    fact_tags.update(str(s).lower() for s in (fact.get("stack") or []))
+    fact_tags.add("python")
+    if wanted_tags & fact_tags:
+        return True
+    tokens = set(re.split(r"[/._-]+", str(fact.get("path", "")).lower()))
+    tokens.update(str(sym).lower() for sym in (fact.get("symbols") or []))
+    for wanted in wanted_tags:
+        if wanted in tokens or any(
+            len(wanted) >= 3 and wanted in tok for tok in (fact_tags | tokens)
+        ):
+            return True
+    return False
+
+
+async def get_context(db, user, project_ids=None, skill_tags=None) -> Context:
+    profile = await get_profile(db, user)
+    wanted = {str(tag).strip().lower() for tag in (skill_tags or []) if str(tag).strip()}
+    code: list[CodeFact] = []
+    for row in await repos.confirmed(db, user, project_ids):
+        cleaned_facts = repos._clean_skeleton_for_view(row["ast_skeleton"] or [])
+        for fact in cleaned_facts:
+            if not _matches_skill_filter(fact, wanted):
+                continue
+            symbols_text = ", ".join(fact["symbols"])
+            role_label = fact.get("role")
+            prefix = f"{fact['path']} [{role_label}]" if role_label else fact["path"]
+            tags = list(dict.fromkeys(["python", *(str(t).lower() for t in (fact.get("tags") or []))]))
+            code.append(
+                CodeFact(
+                    project_id=row["project_id"],
+                    evidence=Evidence(
+                        source_type="REPO_SCAN",
+                        source_id=row["id"],
+                        item_key=fact["path"],
+                    ),
+                    content=f"{prefix}: {symbols_text}",
+                    skill_tags=tags,
+                )
+            )
+    return Context(profile=profile, spots=[], code=code)
+
+
+async def bind_repo(db, user, project_id, source, contents=None):
+    await get_profile(db, user, lock=True)
+    await repos.check_capacity(db, user)
+    kind = "ZIP_UPLOAD" if contents is not None else "GITHUB_URL"
+    repo_id = await repos.create(db, user, project_id, kind, source)
+    if repo_id is None:
+        raise HTTPException(404, "项目不存在")
+    if contents is not None:
+        await run_in_threadpool(scanner.upload_path(repo_id).write_bytes, contents)
+    return repo_id

@@ -6,9 +6,8 @@ dist/
 .vite/
 .tarballs/
 
-# Python
-.tmp/pg-runtime/
-.tmp/meridian-pg/
+# Python 与临时扫描缓存
+.tmp/
 __pycache__/
 *.py[cod]
 *.egg-info/

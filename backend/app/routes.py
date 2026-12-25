@@ -1,11 +1,12 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core import auth
-from .modules.persona import service
+from .modules.persona import repos, scanner, service
 from .modules.persona.schemas import (
     Batch,
     ChatEnvelope,
@@ -17,7 +18,10 @@ from .modules.persona.schemas import (
     ProjectFields,
     Queue,
     RawTextIntake,
+    RepoAccepted,
+    RepoStatus,
     ResumePreview,
+    WorkspaceProfile,
 )
 
 router = APIRouter()
@@ -38,8 +42,46 @@ async def login(db: DB, data: auth.Credentials) -> auth.Token:
 
 
 @router.get("/persona")
-async def profile(db: DB, user: User) -> Profile:
-    return await service.get_profile(db, user)
+async def profile(db: DB, user: User) -> WorkspaceProfile:
+    current = await service.get_profile(db, user, lock=False)
+    return WorkspaceProfile(**current.model_dump(), project_repos=await repos.statuses(db, user))
+
+
+@router.post("/persona/projects/{id}/repos", status_code=202)
+async def bind_repo(id: UUID, request: Request, db: DB, user: User) -> RepoAccepted:
+    content_type = (request.headers.get("content-type") or "").lower()
+    if "multipart/form-data" in content_type:
+        async with request.form(max_files=1, max_fields=5) as form:
+            file = form.get("file")
+            if not hasattr(file, "read"):
+                raise HTTPException(422, "请上传 ZIP 压缩包")
+            filename = getattr(file, "filename", "") or ""
+            data = await file.read(scanner.MAX_UPLOAD + 1)
+            if len(data) > scanner.MAX_UPLOAD:
+                raise HTTPException(413, "ZIP 文件超过 20 MB")
+            if not filename.lower().endswith(".zip") or not scanner.is_valid_zip_bytes(data):
+                raise HTTPException(415, "请上传有效的 ZIP 压缩包（.zip）")
+            repo_id = await service.bind_repo(db, user, id, scanner.zip_label(filename), data)
+    else:
+        try:
+            payload = await request.json()
+            if not isinstance(payload, dict) or set(payload) != {"github_url"}:
+                raise ValueError()
+            url = scanner.github_url(payload["github_url"])
+        except scanner.ScanError as exc:
+            raise HTTPException(422, str(exc)) from None
+        except Exception as exc:
+            raise HTTPException(422, "请输入公开的 GitHub HTTPS 仓库地址") from exc
+        repo_id = await service.bind_repo(db, user, id, url)
+    return RepoAccepted(repo_id=repo_id)
+
+
+@router.get("/persona/repos/{id}")
+async def repo_status(id: UUID, db: DB, user: User) -> RepoStatus:
+    rows = await repos.statuses(db, user, id)
+    if not rows:
+        raise HTTPException(404, "扫描记录不存在")
+    return RepoStatus.model_validate(rows[0])
 
 
 @router.post("/persona/intake", status_code=201)

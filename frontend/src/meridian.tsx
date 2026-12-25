@@ -13,7 +13,7 @@ const labels = {
 type Key = keyof typeof labels;
 const keys = Object.keys(labels) as Key[];
 
-type SourceType = "INTAKE" | "CHAT" | "RESUME_PDF" | "MANUAL_PROJECT";
+type SourceType = "INTAKE" | "CHAT" | "RESUME_PDF" | "MANUAL_PROJECT" | "REPO_SCAN";
 type Evidence = { source_type: SourceType; source_id: string; item_key: string };
 type ProfileFields = Partial<Record<Key, string | string[] | null>>;
 type ProjectFields = {
@@ -25,7 +25,50 @@ type ProjectFields = {
   metrics: Record<string, string>;
 };
 type Project = ProjectFields & { id: string };
+type ScanFact = { path: string; role?: string; symbols: string[]; stack?: string[] };
+type TopModule = {
+  path: string;
+  display_name: string;
+  role: string;
+  highlights: string[];
+};
+type RepoScanSummary = {
+  primary_dir: string;
+  core_file_count: number;
+  skipped_aux_count: number;
+  detected_stack: string[];
+  verified_stack: string[];
+  unverified_stack: string[];
+  top_modules: TopModule[];
+};
+type RepoStatus = {
+  repo_id: string;
+  project_id: string;
+  project_name: string;
+  source_type: "GITHUB_URL" | "ZIP_UPLOAD";
+  repo_url: string;
+  scan_status: "PENDING" | "PROCESSING" | "DONE" | "FAILED";
+  confirmation_status: "PENDING_USER" | "CONFIRMED" | "REJECTED";
+  summary: RepoScanSummary | null;
+  ast_skeleton: ScanFact[];
+  error: { code?: string; message: string } | null;
+};
 type Candidate =
+  | {
+      id: string;
+      kind: "REPO_SCAN";
+      evidence: Evidence;
+      confirmation_status: "PENDING_USER";
+      base_revision: null;
+      payload: {
+        project_id: string;
+        project_name: string;
+        source_type: "GITHUB_URL" | "ZIP_UPLOAD";
+        repo_url: string;
+        summary: RepoScanSummary;
+        ast_skeleton: ScanFact[];
+      };
+    }
   | {
       id: string;
       kind: "PROFILE";
@@ -44,11 +87,14 @@ type Candidate =
     };
 
 type Queue = { revision: number; candidates: Candidate[] };
-type Profile = ProfileFields & {
+type BaseProfile = ProfileFields & {
   projects: Project[];
   revision: number;
   persona_snapshot: Record<string, unknown>;
   pending_count: number;
+};
+type WorkspaceProfile = BaseProfile & {
+  project_repos: RepoStatus[];
 };
 type IntakeResponse = Queue & {
   intake_id: string;
@@ -84,6 +130,7 @@ const chatPrompts = [
 ];
 
 const sourceLabels: Record<SourceType, string> = {
+  REPO_SCAN: "仓库静态扫描",
   CHAT: "来自建档对话",
   RESUME_PDF: "来自简历 PDF",
   INTAKE: "来自手填资料",
@@ -186,7 +233,7 @@ function draftToProjectFields(draft: ProjectDraft): ProjectFields {
   };
 }
 
-function candidateToDraft(item: Candidate): CandidateDraft {
+function candidateToDraft(item: Exclude<Candidate, { kind: "REPO_SCAN" }>): CandidateDraft {
   if (item.kind === "PROJECT") {
     return { kind: "PROJECT", project: projectToDraft(item.payload) };
   }
@@ -309,6 +356,87 @@ function ProjectInputs({
   );
 }
 
+function RepoSummaryBody({
+  summary,
+  skeleton,
+}: {
+  summary: RepoScanSummary;
+  skeleton: ScanFact[];
+}) {
+  const verifiedLower = new Set(summary.verified_stack.map(s => s.toLowerCase()));
+  const extraDetected = summary.detected_stack.filter(s => !verifiedLower.has(s.toLowerCase()));
+
+  return (
+    <div className="repo-summary">
+      <div className="repo-summary-row">
+        <span className="repo-summary-label">核心范围</span>
+        <div>
+          <strong>
+            主目录 <code>{summary.primary_dir}</code> · 识别 {summary.core_file_count} 个核心业务模块
+          </strong>
+          {summary.skipped_aux_count > 0 && (
+            <span className="repo-aux-note">
+              （已自动过滤 {summary.skipped_aux_count} 个脚本/测试辅助文件与内部私有函数）
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="repo-summary-row">
+        <span className="repo-summary-label">技术实证</span>
+        <div className="repo-stack-wrap">
+          <ul className="chip-list" aria-label="代码检出技术栈">
+            {summary.verified_stack.map(tech => (
+              <li key={`v-${tech}`} className="chip is-verified">
+                ✓ {tech}（与项目卡片一致）
+              </li>
+            ))}
+            {extraDetected.map(tech => (
+              <li key={`d-${tech}`} className="chip">
+                {tech}
+              </li>
+            ))}
+          </ul>
+          {summary.unverified_stack.length > 0 && (
+            <p className="repo-unverified-note">
+              此仓库未检出：{summary.unverified_stack.join("、")}（若位于前端/其它仓库或配置文件中可忽略）
+            </p>
+          )}
+        </div>
+      </div>
+
+      {summary.top_modules.length > 0 && (
+        <div className="repo-summary-row">
+          <span className="repo-summary-label">代表模块</span>
+          <ul className="repo-top-modules">
+            {summary.top_modules.map(mod => (
+              <li key={mod.path}>
+                <span className="role-pill">{mod.role}</span>
+                <code>{mod.display_name}</code>
+                <span className="mod-highlights">— {mod.highlights.join("、")}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <details className="raw-ast-fold">
+        <summary>
+          查看底层索引明细（共 {skeleton.length} 个文件，仅供系统简历与面试追问使用）
+        </summary>
+        <ul className="raw-ast-list">
+          {skeleton.map(fact => (
+            <li key={fact.path}>
+              <code>{fact.path}</code>
+              <span>{fact.symbols.join("、")}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
 const storageKey = "meridian.token";
 
 export default function Meridian() {
@@ -394,7 +522,7 @@ export default function Meridian() {
 }
 
 function Workspace({ token, onboarding }: { token: string; onboarding: boolean }) {
-  const [state, setState] = useState<{ profile: Profile; queue: Queue }>();
+  const [state, setState] = useState<{ profile: WorkspaceProfile; queue: Queue }>();
   const [editing, setEditing] = useState(onboarding);
   const [manualDraft, setManualDraft] = useState<ProfileDraft>({});
   const [projectMode, setProjectMode] = useState(false);
@@ -418,13 +546,13 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
   async function refresh() {
     const [queue, profile] = await Promise.all([
       request<Queue>("persona/candidates", token),
-      request<Profile>("persona", token),
+      request<WorkspaceProfile>("persona", token),
     ]);
     setState({ profile, queue });
     setCandidateDrafts(prev => {
       const next: Record<string, CandidateDraft> = {};
       for (const item of queue.candidates) {
-        next[item.id] = prev[item.id] ?? candidateToDraft(item);
+        if (item.kind !== "REPO_SCAN") next[item.id] = prev[item.id] ?? candidateToDraft(item);
       }
       return next;
     });
@@ -576,7 +704,86 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
     }
   }
 
-  function buildEditedPayload(item: Candidate): ProfileFields | ProjectFields {
+  const activeRepoIds =
+    state?.profile.project_repos
+      .filter(repo => repo.scan_status === "PENDING" || repo.scan_status === "PROCESSING")
+      .map(repo => repo.repo_id) ?? [];
+  const hasRunningScans = activeRepoIds.length > 0;
+
+  useEffect(() => {
+    if (!hasRunningScans || busy) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const statuses = await Promise.all(
+          activeRepoIds.map(id => request<RepoStatus>(`persona/repos/${id}`, token))
+        );
+        if (statuses.some(s => s.scan_status === "DONE" || s.scan_status === "FAILED")) {
+          await refresh();
+        } else {
+          setState(curr =>
+            curr
+              ? {
+                  ...curr,
+                  profile: {
+                    ...curr.profile,
+                    project_repos: curr.profile.project_repos.map(
+                      old => statuses.find(s => s.repo_id === old.repo_id) ?? old
+                    ),
+                  },
+                }
+              : curr
+          );
+        }
+      } catch {
+        // ignore transient polling errors
+      }
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [hasRunningScans, activeRepoIds.join(","), busy, token]);
+
+  async function bindRepo(projectId: string, formEl: HTMLFormElement) {
+    const form = new FormData(formEl);
+    const url = String(form.get("github_url") ?? "").trim();
+    const file = form.get("file");
+    const hasFile = file instanceof File && file.size > 0;
+    if (!url && !hasFile) {
+      setError("请粘贴 GitHub 仓库地址或选择本地 ZIP 压缩包");
+      return;
+    }
+    if (url && hasFile) {
+      setError("每次绑定请只选择一种来源（GitHub 地址或 ZIP 二选一）");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = new FormData();
+      if (hasFile) data.set("file", file);
+      const response = await fetch("/api/v1/persona/projects/" + projectId + "/repos", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          ...(!hasFile && { "Content-Type": "application/json" }),
+        },
+        body: hasFile ? data : JSON.stringify({ github_url: url }),
+      });
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => null);
+        throw new Error(errBody?.message ?? "绑定仓库失败");
+      }
+      formEl.reset();
+      await refresh();
+      setMessage("仓库已加入静态扫描队列，完成后将生成精简体检卡片供核对。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function buildEditedPayload(item: Candidate): ProfileFields | ProjectFields | undefined {
+    if (item.kind === "REPO_SCAN") return undefined;
     const draft = candidateDrafts[item.id] ?? candidateToDraft(item);
     if (draft.kind === "PROJECT") {
       const project = draftToProjectFields(draft.project);
@@ -605,18 +812,20 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
               id: item.id,
               kind: item.kind,
               action: "CONFIRM" as const,
-              edited_payload: buildEditedPayload(item),
+              ...(item.kind !== "REPO_SCAN" && { edited_payload: buildEditedPayload(item) }),
             };
-      await request<Profile>("persona/decisions", token, {
+      await request<BaseProfile>("persona/decisions", token, {
         revision: state.queue.revision,
         decisions: [decision],
       });
       setMessage(
         action === "REJECT"
           ? "已拒绝该条候选更新"
-          : item.kind === "PROJECT"
-            ? "项目卡片已确认并写入正式档案"
-            : "基础档案已确认更新"
+          : item.kind === "REPO_SCAN"
+            ? "仓库代码实证已确认入库，后续简历与面试将自动引用"
+            : item.kind === "PROJECT"
+              ? "项目卡片已确认并写入正式档案"
+              : "基础档案已确认更新"
       );
       await refresh();
     } catch (err) {
@@ -629,7 +838,9 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
 
   async function confirmAllFresh() {
     if (!state) return;
-    const fresh = state.queue.candidates.filter(c => c.base_revision === state.queue.revision);
+    const fresh = state.queue.candidates.filter(
+      c => c.base_revision === null || c.base_revision === state.queue.revision
+    );
     if (!fresh.length) return;
     setBusy(true);
     setError("");
@@ -639,9 +850,9 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
         id: item.id,
         kind: item.kind,
         action: "CONFIRM" as const,
-        edited_payload: buildEditedPayload(item),
+        ...(item.kind !== "REPO_SCAN" && { edited_payload: buildEditedPayload(item) }),
       }));
-      await request<Profile>("persona/decisions", token, {
+      await request<BaseProfile>("persona/decisions", token, {
         revision: state.queue.revision,
         decisions,
       });
@@ -655,14 +866,14 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
     }
   }
 
-  async function resubmitStaleCandidate(item: Candidate) {
+  async function resubmitStaleCandidate(item: Exclude<Candidate, { kind: "REPO_SCAN" }>) {
     if (!state) return;
     setBusy(true);
     setError("");
     setMessage("");
     try {
       const edited = buildEditedPayload(item);
-      await request<Profile>("persona/decisions", token, {
+      await request<BaseProfile>("persona/decisions", token, {
         revision: state.queue.revision,
         decisions: [{ id: item.id, kind: item.kind, action: "REJECT" }],
       });
@@ -682,7 +893,9 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
   }
 
   const freshCandidates =
-    state?.queue.candidates.filter(c => c.base_revision === state.queue.revision) ?? [];
+    state?.queue.candidates.filter(
+      c => c.base_revision === null || c.base_revision === state.queue.revision
+    ) ?? [];
 
   return (
     <>
@@ -847,14 +1060,53 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
 
             {state.queue.candidates.length === 0 ? (
               <p className="empty">
-                暂无待核对资料。在左侧对话、上传 PDF 简历，或在下方手动添加后，候选卡片会出现在这里。
+                暂无待核对资料。在左侧对话、上传 PDF 简历，或在项目卡片中绑定代码仓库后，核对卡片会出现在这里。
               </p>
             ) : (
               <div className="candidate-list">
                 {state.queue.candidates.map(item => {
+                  if (item.kind === "REPO_SCAN") {
+                    return (
+                      <article className="candidate-card is-repo" key={item.id}>
+                        <div className="candidate-head">
+                          <strong>{item.payload.project_name} · 代码仓库体检卡</strong>
+                          <span className="meta-tag">{sourceLabels.REPO_SCAN}</span>
+                        </div>
+                        <p className="repo-source-line">
+                          来源：<code>{item.payload.repo_url}</code>
+                        </p>
+
+                        <RepoSummaryBody
+                          summary={item.payload.summary}
+                          skeleton={item.payload.ast_skeleton}
+                        />
+
+                        <div className="actions">
+                          <button
+                            type="button"
+                            className="btn-confirm"
+                            disabled={busy}
+                            onClick={() => void decideSingle(item, "CONFIRM")}
+                          >
+                            确认无误，纳入代码实证
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() => void decideSingle(item, "REJECT")}
+                          >
+                            拒绝
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  }
+
                   const stale = item.base_revision !== state.queue.revision;
                   const draft = candidateDrafts[item.id] ?? candidateToDraft(item);
-                  const sourceText = sourceLabels[item.evidence.source_type] ?? item.evidence.source_type;
+                  const sourceText =
+                    sourceLabels[item.evidence.source_type] ?? item.evidence.source_type;
 
                   return (
                     <form
@@ -1039,43 +1291,147 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
                 </p>
               ) : (
                 <div className="project-cards">
-                  {state.profile.projects.map(project => (
-                    <article key={project.id} className="project-card">
-                      <div className="project-card-head">
-                        <h3>{project.name}</h3>
-                        {project.role && <span className="meta-tag">{project.role}</span>}
-                      </div>
-                      {project.description && (
-                        <p className="project-desc">{project.description}</p>
-                      )}
-                      {project.tech_stack.length > 0 && (
-                        <ul className="chip-list" aria-label="技术栈">
-                          {project.tech_stack.map((tech, idx) => (
-                            <li key={idx} className="chip">
-                              {tech}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {project.actions.length > 0 && (
-                        <ul className="action-list">
-                          {project.actions.map((act, idx) => (
-                            <li key={idx}>{act}</li>
-                          ))}
-                        </ul>
-                      )}
-                      {Object.keys(project.metrics).length > 0 && (
-                        <dl className="metric-list">
-                          {Object.entries(project.metrics).map(([k, v]) => (
-                            <div key={k} className="metric-badge">
-                              <dt>{k}</dt>
-                              <dd>{v}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      )}
-                    </article>
-                  ))}
+                  {state.profile.projects.map(project => {
+                    const boundRepos = state.profile.project_repos.filter(
+                      repo => repo.project_id === project.id
+                    );
+                    return (
+                      <article key={project.id} className="project-card">
+                        <div className="project-card-head">
+                          <h3>{project.name}</h3>
+                          {project.role && <span className="meta-tag">{project.role}</span>}
+                        </div>
+                        {project.description && (
+                          <p className="project-desc">{project.description}</p>
+                        )}
+                        {project.tech_stack.length > 0 && (
+                          <ul className="chip-list" aria-label="技术栈">
+                            {project.tech_stack.map((tech, idx) => (
+                              <li key={idx} className="chip">
+                                {tech}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {project.actions.length > 0 && (
+                          <ul className="action-list">
+                            {project.actions.map((act, idx) => (
+                              <li key={idx}>{act}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {Object.keys(project.metrics).length > 0 && (
+                          <dl className="metric-list">
+                            {Object.entries(project.metrics).map(([k, v]) => (
+                              <div key={k} className="metric-badge">
+                                <dt>{k}</dt>
+                                <dd>{v}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
+
+                        <div className="repo-bind-area">
+                          <details className="repo-bind-details">
+                            <summary>+ 绑定代码仓库（GitHub 链接或 ZIP 压缩包）</summary>
+                            <form
+                              className="intake repo-bind-form"
+                              onSubmit={event => {
+                                event.preventDefault();
+                                void bindRepo(project.id, event.currentTarget);
+                              }}
+                            >
+                              <label>
+                                GitHub 公开仓库地址
+                                <input
+                                  name="github_url"
+                                  type="url"
+                                  placeholder="https://github.com/owner/repo"
+                                  onChange={event => {
+                                    if (event.currentTarget.value.trim()) {
+                                      const fileInput =
+                                        event.currentTarget.form?.elements.namedItem("file");
+                                      if (fileInput instanceof HTMLInputElement) {
+                                        fileInput.value = "";
+                                      }
+                                    }
+                                  }}
+                                />
+                              </label>
+                              <label>
+                                或上传本地 ZIP 源码包（二选一，≤20 MB）
+                                <input
+                                  name="file"
+                                  type="file"
+                                  accept=".zip,application/zip"
+                                  onChange={event => {
+                                    if (event.currentTarget.files?.length) {
+                                      const urlInput =
+                                        event.currentTarget.form?.elements.namedItem("github_url");
+                                      if (urlInput instanceof HTMLInputElement) {
+                                        urlInput.value = "";
+                                      }
+                                    }
+                                  }}
+                                />
+                              </label>
+                              <div className="actions">
+                                <button disabled={busy}>开始静态扫描</button>
+                              </div>
+                            </form>
+                          </details>
+
+                          {boundRepos.length > 0 && (
+                            <ul className="repo-status-list" aria-label="扫描列表">
+                              {boundRepos.map(repo => {
+                                const statusLabel =
+                                  repo.scan_status === "DONE"
+                                    ? {
+                                        PENDING_USER: "待上方核对",
+                                        CONFIRMED: "✓ 已确认实证",
+                                        REJECTED: "已拒绝",
+                                      }[repo.confirmation_status]
+                                    : {
+                                        PENDING: "排队中…",
+                                        PROCESSING: "静态扫描中…",
+                                        FAILED: "未通过",
+                                      }[repo.scan_status];
+
+                                const statusClass =
+                                  repo.scan_status === "FAILED"
+                                    ? "is-failed"
+                                    : repo.scan_status === "DONE" &&
+                                        repo.confirmation_status === "CONFIRMED"
+                                      ? "is-confirmed"
+                                      : "is-pending";
+
+                                return (
+                                  <li key={repo.repo_id} className={`repo-status-item ${statusClass}`}>
+                                    <div className="repo-status-main">
+                                      <code>{repo.repo_url}</code>
+                                      <span className="repo-badge">{statusLabel}</span>
+                                    </div>
+                                    {repo.error?.message && (
+                                      <p className="repo-error-msg">{repo.error.message}</p>
+                                    )}
+                                    {repo.scan_status === "DONE" &&
+                                      repo.confirmation_status === "CONFIRMED" &&
+                                      repo.summary && (
+                                        <p className="repo-confirmed-brief">
+                                          主目录 <code>{repo.summary.primary_dir}</code> ·{" "}
+                                          {repo.summary.core_file_count} 个核心模块 ·{" "}
+                                          {repo.summary.detected_stack.slice(0, 5).join(" / ")}
+                                        </p>
+                                      )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </div>

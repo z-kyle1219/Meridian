@@ -14,7 +14,9 @@ async def profile(db, user, lock=False):
         SELECT school,major,grade,city,github_url,target_directions,campus_experiences,
                revision,persona_snapshot,
                (SELECT count(*) FROM profile_changes
-                WHERE user_id=:uid AND confirmation_status='PENDING_USER') AS pending_count
+                WHERE user_id=:uid AND confirmation_status='PENDING_USER') +
+               (SELECT count(*) FROM project_repos WHERE user_id=:uid
+                AND scan_status='DONE' AND confirmation_status='PENDING_USER') AS pending_count
         FROM user_profiles WHERE user_id=:uid
     """
     if lock:
@@ -163,8 +165,16 @@ async def create_project(db, user, payload, source_change_id):
     )
 
 
-async def save_formal_state(db, user, merged_profile: dict, projects_snapshot: list[dict]):
+async def save_formal_state(
+    db,
+    user,
+    merged_profile: dict,
+    projects_snapshot: list[dict],
+    repos_snapshot: list[dict] | None = None,
+):
     snapshot = {"profile": merged_profile, "projects": projects_snapshot}
+    if repos_snapshot is not None:
+        snapshot["repos"] = repos_snapshot
     await db.execute(
         text("""
             UPDATE user_profiles
