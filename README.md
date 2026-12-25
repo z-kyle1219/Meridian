@@ -85,3 +85,4 @@ uv sync
 cd frontend
 npm run build
 ```
+  母版简历导出需要 Typst CLI 和中文字体。将 Typst 加入 PATH，或在启动前设置 `MERIDIAN_TYPST_BIN` 为可执行文件绝对路径、`MERIDIAN_TYPST_FONT_DIR` 为 Noto CJK 字体目录。`run_dev.ps1` 也会自动发现项目 `.tmp/typst-0.13.1/` 下的 Windows CLI 和字体。升级数据库后请保留私有 PDF 目录 `.tmp/meridian-resumes/`，可通过 `MERIDIAN_RESUME_DIR` 指定持久化目录。

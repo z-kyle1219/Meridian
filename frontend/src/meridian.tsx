@@ -905,6 +905,8 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
           {message}
         </p>
       )}
+      {state && <ResumeWorkspace token={token} projects={state.profile.projects}
+        directions={Array.isArray(state.profile.target_directions) ? state.profile.target_directions : []} />}
       {state && (
         <div className="columns">
           {/* 左栏：两轮建档对话 + PDF 简历导入与可编辑原文 */}
@@ -1439,5 +1441,138 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
         </div>
       )}
     </>
+  );
+}
+type ResumeItem = { item_id: string; text: string; is_locked: boolean };
+type ResumeVersion = { id: string; items: ResumeItem[]; page_count: number; created_at: string };
+
+function ResumeWorkspace({ token, projects, directions }: {
+  token: string; projects: Project[]; directions: string[];
+}) {
+  const [history, setHistory] = useState<ResumeVersion[]>([]);
+  const [version, setVersion] = useState<ResumeVersion>();
+  const [items, setItems] = useState<ResumeItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const [unlocked, setUnlocked] = useState<string[]>([]);
+
+  function select(next: ResumeVersion) {
+    setVersion(next);
+    setItems(next.items);
+    setUnlocked([]);
+  }
+
+  useEffect(() => {
+    let active = true;
+    request<ResumeVersion[]>("resumes", token).then(rows => {
+      if (!active) return;
+      setHistory(rows);
+      if (rows[0]) select(rows[0]);
+    }).catch(err => { if (active) setError(String(err.message)); });
+    return () => { active = false; };
+  }, [token]);
+
+  async function run(operation: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try { await operation(); }
+    catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  }
+
+  async function persist(save: boolean) {
+    if (save && items.some(item => !item.text.trim())) throw new Error("简历条目不能为空");
+    const next = save && version
+      ? await request<ResumeVersion>("resumes/" + version.id + "/versions", token, {
+          items: items.map(({ item_id, text, is_locked }) => ({ item_id, text, is_locked })),
+          unlocked_item_ids: unlocked,
+        })
+      : await request<ResumeVersion>("resumes", token, {
+          resume_type: "MASTER", parent_version_id: version?.id,
+          project_ids: projects.filter(project => !excluded.includes(project.id)).map(project => project.id),
+        });
+    select(next);
+    setHistory(rows => [next, ...rows]);
+  }
+
+  async function download(id: string) {
+    const response = await fetch("/api/v1/resumes/" + id + "/pdf", {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.message ?? "PDF 下载失败");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "meridian-" + id + ".pdf";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function edit(id: string, patch: Partial<ResumeItem>) {
+    setItems(rows => rows.map(row => row.item_id === id ? { ...row, ...patch } : row));
+  }
+
+  const dirty = version && (items.length !== version.items.length || items.some((item, i) =>
+    item.text !== version.items[i].text || item.is_locked !== version.items[i].is_locked));
+
+  return (
+    <section className="work">
+      <h2>母版简历</h2>
+      {(directions.length > 0 || projects.some(project => project.tech_stack.length > 0)) &&
+        <p>备选方向 · {directions.length ? directions.join("、") :
+          [...new Set(projects.flatMap(project => project.tech_stack))].slice(0, 5).map(tech => tech + " 相关开发").join("、")}</p>}
+      {error && <p role="alert">{error}</p>}
+      {projects.length > 0 && <fieldset disabled={busy}>
+        <legend>纳入生成的项目</legend>
+        {projects.map(project => <label key={project.id}>
+          <input type="checkbox" checked={!excluded.includes(project.id)} onChange={event => {
+            const checked = event.target.checked;
+            setExcluded(ids => checked ? ids.filter(id => id !== project.id) : [...ids, project.id]);
+          }} /> {project.name}
+        </label>)}
+      </fieldset>}
+      <div className="actions">
+        <button className="btn-confirm" disabled={busy || !!dirty} onClick={() => void run(() => persist(false))}>
+          {version ? "重新生成" : "生成母版"}
+        </button>
+        {version && <>
+          <label>历史版本 <select value={version.id} disabled={busy} onChange={event => {
+            const next = history.find(row => row.id === event.target.value);
+            if (next && (!dirty || window.confirm("放弃当前未保存的修改？"))) select(next);
+          }}>
+            {history.map(row => <option key={row.id} value={row.id}>
+              {new Date(row.created_at).toLocaleString()} · {row.id.slice(0, 8)}
+            </option>)}
+          </select></label>
+          <button className="secondary" disabled={busy} onClick={() => void run(() => download(version.id))}>下载 PDF</button>
+        </>}
+      </div>
+      {version && <>
+        <p role="status">已保存版本 PDF 共 {version.page_count} 页{version.page_count > 1 && "，已跨页"}</p>
+        <form className="intake" onSubmit={event => { event.preventDefault(); void run(() => persist(true)); }}>
+          {items.map((item, index) => <div className="intake" key={item.item_id}>
+            <label>条目 {index + 1}
+              <textarea required maxLength={24000} rows={3} value={item.text} readOnly={item.is_locked}
+                onChange={event => edit(item.item_id, { text: event.target.value })} />
+            </label>
+            <label><input type="checkbox" checked={item.is_locked}
+              disabled={busy} onChange={event => {
+                const checked = event.target.checked;
+                if (!checked && version.items.some(old => old.item_id === item.item_id && old.is_locked)) {
+                  setUnlocked(ids => ids.includes(item.item_id) ? ids : [...ids, item.item_id]);
+                }
+                edit(item.item_id, { is_locked: checked });
+              }} /> 锁定条目 {index + 1}</label>
+            <button type="button" className="secondary" disabled={busy || item.is_locked || items.length === 1}
+              onClick={() => setItems(rows => rows.filter(row => row.item_id !== item.item_id))}>移除条目</button>
+          </div>)}
+          <button disabled={busy || !dirty}>保存为新版本</button>
+        </form>
+      </>}
+    </section>
   );
 }

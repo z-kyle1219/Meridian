@@ -1,12 +1,15 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core import auth
 from .modules.persona import repos, scanner, service
+from .modules.resume import schemas as resume_dto, service as resume_service
 from .modules.persona.schemas import (
     Batch,
     ChatEnvelope,
@@ -25,8 +28,56 @@ from .modules.persona.schemas import (
 )
 
 router = APIRouter()
+
+
+class ResumeRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(422, "请检查简历条目和所选项目，条目内容不能为空") from exc
+
+        return route
+
+
+resume_router = APIRouter(route_class=ResumeRoute)
 DB = Annotated[AsyncSession, Depends(auth.session_dependency)]
 User = Annotated[auth.Actor, Depends(auth.actor)]
+
+
+@resume_router.post("/resumes", status_code=201)
+async def generate_resume(request: Request, user: User, data: resume_dto.Generate) -> resume_dto.Version:
+    return await resume_service.generate(request.app.state.session_factory, user, data)
+
+
+@resume_router.post("/resumes/{id}/versions", status_code=201)
+async def save_resume(id: UUID, request: Request, user: User, data: resume_dto.Save) -> resume_dto.Version:
+    return await resume_service.save(request.app.state.session_factory, user, id, data)
+
+
+@resume_router.get("/resumes")
+async def list_resumes(db: DB, user: User) -> list[resume_dto.Version]:
+    return await resume_service.history(db, user)
+
+
+@resume_router.get("/resumes/{id}")
+async def read_resume(id: UUID, db: DB, user: User) -> resume_dto.Version:
+    return await resume_service.get_version(db, user, id)
+
+
+@resume_router.get("/resumes/{id}/pdf")
+async def download_resume(id: UUID, request: Request, user: User) -> Response:
+    pdf = await resume_service.download(request.app.state.session_factory, user, id)
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="meridian-{id}.pdf"',
+        "Cache-Control": "private, no-store",
+    })
+
+
+router.include_router(resume_router)
 
 
 @router.post("/auth/register", status_code=201)
