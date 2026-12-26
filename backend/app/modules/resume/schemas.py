@@ -10,9 +10,9 @@ class DTO(BaseModel):
 
 
 class Generate(DTO):
-    resume_type: Literal["MASTER"]
+    resume_type: Literal["MASTER", "TAILORED"]
     parent_version_id: UUID | None = None
-    target_jd_id: None = None
+    target_jd_id: UUID | None = None
     project_ids: list[UUID] | None = Field(default=None, max_length=100)
 
 
@@ -36,10 +36,10 @@ class Save(DTO):
 
 class Version(DTO):
     id: UUID
-    resume_type: Literal["MASTER"]
+    resume_type: Literal["MASTER", "TAILORED"]
     parent_version_id: UUID | None
-    target_jd_id: None = None
-    match_score: None = None
+    target_jd_id: UUID | None = None
+    match_score: int | None = Field(default=None, ge=0, le=100)
     gaps: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
     items: list[Bullet]

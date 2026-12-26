@@ -137,8 +137,20 @@ const sourceLabels: Record<SourceType, string> = {
   MANUAL_PROJECT: "来自手动项目",
 };
 
+const storageKey = "meridian.token";
+const authExpiredEvent = "meridian:auth-expired";
+
+async function apiFetch(url: string, token: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (response.status === 401 && token) {
+    sessionStorage.removeItem(storageKey);
+    window.dispatchEvent(new Event(authExpiredEvent));
+  }
+  return response;
+}
+
 async function request<T>(path: string, token: string, data?: unknown): Promise<T> {
-  const response = await fetch("/api/v1/" + path, {
+  const response = await apiFetch("/api/v1/" + path, token, {
     method: data !== undefined ? "POST" : "GET",
     headers: {
       ...(data !== undefined && { "Content-Type": "application/json" }),
@@ -437,13 +449,22 @@ function RepoSummaryBody({
   );
 }
 
-const storageKey = "meridian.token";
-
 export default function Meridian() {
   const [token, setToken] = useState(sessionStorage.getItem(storageKey));
   const [register, setRegister] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    function handleExpired() {
+      sessionStorage.removeItem(storageKey);
+      setToken(null);
+      setRegister(false);
+      setError("登录已过期，请重新登录");
+    }
+    window.addEventListener(authExpiredEvent, handleExpired);
+    return () => window.removeEventListener(authExpiredEvent, handleExpired);
+  }, []);
 
   async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -629,7 +650,7 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
     try {
       const formData = new FormData();
       formData.set("file", file);
-      const response = await fetch("/api/v1/persona/intake", {
+      const response = await apiFetch("/api/v1/persona/intake", token, {
         method: "POST",
         headers: { Authorization: "Bearer " + token },
         body: formData,
@@ -760,7 +781,7 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
     try {
       const data = new FormData();
       if (hasFile) data.set("file", file);
-      const response = await fetch("/api/v1/persona/projects/" + projectId + "/repos", {
+      const response = await apiFetch("/api/v1/persona/projects/" + projectId + "/repos", token, {
         method: "POST",
         headers: {
           Authorization: "Bearer " + token,
@@ -1260,7 +1281,7 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
               )}
             </div>
 
-            <div className="divider-block">
+            <div className="divider-block" id="profile-projects">
               <div className="section-head">
                 <h2>项目经历卡片 · {state.profile.projects.length}</h2>
                 <button
@@ -1444,7 +1465,12 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
   );
 }
 type ResumeItem = { item_id: string; text: string; is_locked: boolean };
-type ResumeVersion = { id: string; items: ResumeItem[]; page_count: number; created_at: string };
+type ResumeVersion = { id: string; items: ResumeItem[]; page_count: number; created_at: string;
+  resume_type: "MASTER" | "TAILORED"; target_jd_id: string | null; match_score: number | null;
+  gaps: string[]; risks: string[] };
+type JD = { id: string; company_name: string | null; job_title: string; source_type: "TEXT" | "SCREENSHOT";
+  raw_text: string; parsed_requirements: { required: string[]; preferred: string[]; focus: string[] };
+  application_status: string };
 
 function ResumeWorkspace({ token, projects, directions }: {
   token: string; projects: Project[]; directions: string[];
@@ -1456,8 +1482,16 @@ function ResumeWorkspace({ token, projects, directions }: {
   const [error, setError] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
   const [unlocked, setUnlocked] = useState<string[]>([]);
+  const [jds, setJds] = useState<JD[]>([]);
+  const [jdText, setJdText] = useState("");
+  const [preview, setPreview] = useState<(JD & { preview_id: string })>();
+  const [requirementDraft, setRequirementDraft] = useState({ required: "", preferred: "", focus: "" });
+  const [masterId, setMasterId] = useState("");
+  const [company, setCompany] = useState("");
+  const [title, setTitle] = useState("");
 
   function select(next: ResumeVersion) {
+    if (next.resume_type === "MASTER") setMasterId(next.id);
     setVersion(next);
     setItems(next.items);
     setUnlocked([]);
@@ -1468,9 +1502,14 @@ function ResumeWorkspace({ token, projects, directions }: {
     request<ResumeVersion[]>("resumes", token).then(rows => {
       if (!active) return;
       setHistory(rows);
+      setMasterId(rows.find(row => row.resume_type === "MASTER")?.id ?? "");
       if (rows[0]) select(rows[0]);
     }).catch(err => { if (active) setError(String(err.message)); });
     return () => { active = false; };
+  }, [token]);
+
+  useEffect(() => {
+    request<JD[]>("jds", token).then(setJds).catch(err => setError(String(err.message)));
   }, [token]);
 
   async function run(operation: () => Promise<void>) {
@@ -1489,7 +1528,7 @@ function ResumeWorkspace({ token, projects, directions }: {
           unlocked_item_ids: unlocked,
         })
       : await request<ResumeVersion>("resumes", token, {
-          resume_type: "MASTER", parent_version_id: version?.id,
+          resume_type: "MASTER", parent_version_id: version?.resume_type === "MASTER" ? version.id : undefined,
           project_ids: projects.filter(project => !excluded.includes(project.id)).map(project => project.id),
         });
     select(next);
@@ -1497,7 +1536,7 @@ function ResumeWorkspace({ token, projects, directions }: {
   }
 
   async function download(id: string) {
-    const response = await fetch("/api/v1/resumes/" + id + "/pdf", {
+    const response = await apiFetch("/api/v1/resumes/" + id + "/pdf", token, {
       headers: { Authorization: "Bearer " + token },
     });
     if (!response.ok) {
@@ -1510,6 +1549,77 @@ function ResumeWorkspace({ token, projects, directions }: {
     link.download = "meridian-" + id + ".pdf";
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function previewJD(file?: File) {
+    setBusy(true);
+    setError("");
+    try {
+      let result: JD & { preview_id: string };
+      if (file) {
+        const form = new FormData();
+        form.set("file", file);
+        form.set("company_name", company);
+        form.set("job_title", title);
+        const response = await apiFetch("/api/v1/jds/preview", token, {
+          method: "POST", headers: { Authorization: "Bearer " + token }, body: form,
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.message || "截图解析失败");
+        result = body;
+      } else {
+        result = await request("jds/preview", token, {
+          source_type: "TEXT", raw_text: jdText, company_name: company, job_title: title,
+        });
+      }
+      setPreview(result);
+      const { required, preferred, focus } = result.parsed_requirements;
+      setRequirementDraft({ required: required.join("\n"), preferred: preferred.join("\n"), focus: focus.join("\n") });
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  }
+
+  async function saveJD() {
+    if (!preview) return;
+    const lines = (value: string) => value.split("\n").map(line => line.trim()).filter(Boolean);
+    const saved = await request<JD>("jds", token, {
+      preview_id: preview.preview_id,
+      source_type: preview.source_type,
+      company_name: preview.company_name,
+      job_title: preview.job_title,
+      raw_text: preview.raw_text,
+      parsed_requirements: {
+        required: lines(requirementDraft.required),
+        preferred: lines(requirementDraft.preferred),
+        focus: lines(requirementDraft.focus),
+      },
+    });
+    setJds(rows => [saved, ...rows]);
+    setPreview(undefined);
+    setJdText("");
+    setCompany("");
+    setTitle("");
+  }
+
+  async function updateJD(id: string, application_status: string) {
+    const response = await apiFetch("/api/v1/jds/" + id, token, {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ application_status }),
+    });
+    const saved = await response.json();
+    if (!response.ok) throw new Error(saved.message || "投递状态更新失败");
+    setJds(rows => rows.map(row => row.id === id ? saved : row));
+  }
+
+  async function tailor(jd: JD) {
+    if (!masterId) throw new Error("请先生成母版简历");
+    const result = await request<ResumeVersion>("resumes", token, {
+      resume_type: "TAILORED", target_jd_id: jd.id, parent_version_id: masterId,
+      project_ids: projects.filter(project => !excluded.includes(project.id)).map(project => project.id),
+    });
+    setHistory(rows => [result, ...rows]);
+    select(result);
   }
 
   function edit(id: string, patch: Partial<ResumeItem>) {
@@ -1545,7 +1655,7 @@ function ResumeWorkspace({ token, projects, directions }: {
             if (next && (!dirty || window.confirm("放弃当前未保存的修改？"))) select(next);
           }}>
             {history.map(row => <option key={row.id} value={row.id}>
-              {new Date(row.created_at).toLocaleString()} · {row.id.slice(0, 8)}
+              [{row.resume_type === "MASTER" ? "母版" : "定制"}] {new Date(row.created_at).toLocaleString()} · {row.id.slice(0, 8)}
             </option>)}
           </select></label>
           <button className="secondary" disabled={busy} onClick={() => void run(() => download(version.id))}>下载 PDF</button>
@@ -1573,6 +1683,48 @@ function ResumeWorkspace({ token, projects, directions }: {
           <button disabled={busy || !dirty}>保存为新版本</button>
         </form>
       </>}
+      <hr />
+      <h3>目标岗位</h3>
+      <label>公司<input value={company} onChange={event => setCompany(event.target.value)} maxLength={100} /></label>
+      <label>岗位<input value={title} onChange={event => setTitle(event.target.value)} maxLength={100} /></label>
+      <label>职位描述<textarea value={jdText} onChange={event => setJdText(event.target.value)} rows={5} maxLength={30000} /></label>
+      <button className="btn-confirm" disabled={busy || jdText.trim().length < 30}
+        onClick={() => void previewJD()}>解析职位描述</button>
+      <label>或截图<input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy}
+        onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void previewJD(file); }} /></label>
+      {preview && <div className="candidate-card is-project">
+        <h4>核对岗位要求 · {preview.job_title}</h4>
+        <label>公司<input value={preview.company_name ?? ""} onChange={event =>
+          setPreview(row => row && ({ ...row, company_name: event.target.value }))} /></label>
+        <label>岗位<input value={preview.job_title} onChange={event =>
+          setPreview(row => row && ({ ...row, job_title: event.target.value }))} /></label>
+        <label>原文<textarea rows={7} value={preview.raw_text} onChange={event =>
+          setPreview(row => row && ({ ...row, raw_text: event.target.value }))} /></label>
+        {(["required", "preferred", "focus"] as const).map(key => <label key={key}>
+          {key === "required" ? "必需条件" : key === "preferred" ? "加分条件" : "岗位重点"}
+          <textarea rows={3} value={requirementDraft[key]} onChange={event => {
+            const value = event.target.value;
+            setRequirementDraft(row => ({ ...row, [key]: value }));
+          }} />
+        </label>)}
+        <button disabled={busy} onClick={() => void run(saveJD)}>确认保存岗位</button>
+      </div>}
+      {jds.map(jd => <article className="candidate-card" key={jd.id}>
+        <h4>{jd.company_name ? jd.company_name + " · " : ""}{jd.job_title}</h4>
+        <label>投递状态<select value={jd.application_status} onChange={event =>
+          void run(() => updateJD(jd.id, event.target.value))}>
+          {["SAVED", "APPLIED", "INTERVIEWING", "REJECTED", "OFFER"].map(status =>
+            <option key={status} value={status}>{status}</option>)}
+        </select></label>
+        <button className="secondary" disabled={!masterId || busy || !!dirty} onClick={() => void run(() => tailor(jd))}>
+          生成定制简历
+        </button>
+        {version?.resume_type === "TAILORED" && version.target_jd_id === jd.id && <>
+          <p>匹配参考分：{version.match_score ?? 0}</p>
+          {version.gaps.length > 0 && <a href="#profile-projects">去补录缺失经历</a>}
+          <ul>{version.risks.map(risk => <li key={risk}>{risk}</li>)}</ul>
+        </>}
+      </article>)}
     </section>
   );
 }

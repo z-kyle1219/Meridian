@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core import auth
+from .modules.resume import jd_schemas as jd_dto, jd_service
 from .modules.persona import repos, scanner, service
 from .modules.resume import schemas as resume_dto, service as resume_service
 from .modules.persona.schemas import (
@@ -43,7 +44,21 @@ class ResumeRoute(APIRoute):
         return route
 
 
+class JDRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(422, "请填写岗位名称、完整职位描述及有效的投递状态") from exc
+
+        return route
+
+
 resume_router = APIRouter(route_class=ResumeRoute)
+jd_router = APIRouter(route_class=JDRoute)
 DB = Annotated[AsyncSession, Depends(auth.session_dependency)]
 User = Annotated[auth.Actor, Depends(auth.actor)]
 
@@ -78,6 +93,56 @@ async def download_resume(id: UUID, request: Request, user: User) -> Response:
 
 
 router.include_router(resume_router)
+
+
+@jd_router.post("/jds/preview")
+async def preview_jd(request: Request, user: User) -> jd_dto.Preview:
+    content_type = request.headers.get("content-type", "")
+    if content_type.startswith("multipart/form-data"):
+        async with request.form(max_files=1, max_fields=4) as form:
+            upload = form.get("file")
+            try:
+                data = jd_dto.PreviewRequest(source_type="SCREENSHOT", company_name=form.get("company_name"),
+                                             job_title=form.get("job_title"))
+            except ValidationError as exc:
+                raise HTTPException(422, "请检查岗位和公司名称") from exc
+            if not hasattr(upload, "read"):
+                raise HTTPException(422, "请选择职位描述截图")
+            if upload.content_type not in {"image/png", "image/jpeg", "image/webp"}:
+                raise HTTPException(415, "只支持 PNG、JPG 或 WEBP 截图")
+            image = await upload.read(10 * 1024 * 1024 + 1)
+        if len(image) > 10 * 1024 * 1024:
+            raise HTTPException(413, "截图不能超过 10 MB")
+        return await jd_service.preview_image(request.app.state.session_factory, user, data, image)
+    try:
+        data = jd_dto.PreviewRequest.model_validate(await request.json())
+    except Exception as exc:
+        raise HTTPException(422, "JD 预览请求格式无效") from exc
+    return await jd_service.preview_text(request.app.state.session_factory, user, data)
+
+
+@jd_router.post("/jds", status_code=201)
+async def save_jd(request: Request, user: User, data: jd_dto.SavePreview) -> jd_dto.JD:
+    return await jd_service.save(request.app.state.session_factory, user, data)
+
+
+@jd_router.get("/jds")
+async def list_jds(db: DB, user: User) -> list[jd_dto.JD]:
+    return await jd_service.list_all(db, user)
+
+
+@jd_router.get("/jds/{id}")
+async def read_jd(id: UUID, db: DB, user: User) -> jd_dto.JD:
+    return await jd_service.get_jd(db, user, id)
+
+
+@jd_router.patch("/jds/{id}")
+async def patch_jd(id: UUID, db: DB, user: User, data: jd_dto.Status) -> jd_dto.JD:
+    await jd_service.update_status(db, user, id, data)
+    return await jd_service.get_jd(db, user, id)
+
+
+router.include_router(jd_router)
 
 
 @router.post("/auth/register", status_code=201)

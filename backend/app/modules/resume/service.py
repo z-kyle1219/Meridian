@@ -6,8 +6,24 @@ from starlette.concurrency import run_in_threadpool
 
 from ..persona.service import get_context
 from . import repository, storage
+from .jd_service import get_jd
 from .render import RenderUnavailable, render
 from .schemas import Bullet, Version
+
+def score_against_jd(items, jd):
+    available = [item for item in items if item.source_type != "REPO_SCAN"]
+    corpus = " ".join(item.text.casefold() for item in available)
+    required = jd.parsed_requirements.required
+    preferred = jd.parsed_requirements.preferred
+    matched_required = [term for term in required if term.casefold() in corpus]
+    matched_preferred = [term for term in preferred if term.casefold() in corpus]
+    missing = [term for term in required if term.casefold() not in corpus]
+    match_score = round(100 * (2 * len(matched_required) + len(matched_preferred)) /
+                        max(1, 2 * len(required) + len(preferred)))
+    gaps = missing
+    risks = [f"JD 要求“{term}”未在已确认项目或档案中找到" for term in missing]
+    return match_score, gaps, risks
+
 
 async def history(db, actor):
     return await repository.history(db, actor)
@@ -31,7 +47,7 @@ async def download(factory, actor, version_id):
         raise HTTPException(503, "简历 PDF 暂不可用") from exc
 
 
-async def create(factory, actor, items, parent_id):
+async def create(factory, actor, items, parent_id, **metadata):
     if not 1 <= len(items) <= 200:
         raise HTTPException(422, "简历须包含 1 至 200 个条目，请调整项目选择")
     version_id = uuid4()
@@ -42,7 +58,7 @@ async def create(factory, actor, items, parent_id):
         raise HTTPException(503, "PDF 渲染不可用，请检查 Typst 和中文字体") from exc
     async with factory.begin() as db:
         try:
-            return await repository.insert(db, actor, version_id, items, parent_id, pages)
+            return await repository.insert(db, actor, version_id, items, parent_id, pages, **metadata)
         except Exception:
             await db.rollback()
             await run_in_threadpool(storage.path(version_id).unlink, missing_ok=True)
@@ -53,6 +69,10 @@ async def generate(factory, actor, data):
     async with factory() as db:
         await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
         parent = await get_version(db, actor, data.parent_version_id) if data.parent_version_id else None
+        if data.resume_type == "MASTER" and (data.target_jd_id or (parent and parent.resume_type != "MASTER")):
+            raise HTTPException(422, "母版简历只能引用母版")
+        if data.resume_type == "TAILORED" and (not parent or parent.resume_type != "MASTER"):
+            raise HTTPException(422, "请先生成并指定母版简历")
         context = await get_context(db, actor, data.project_ids)
     profile = context.profile
     selected = set(data.project_ids) if data.project_ids is not None else None
@@ -102,12 +122,35 @@ async def generate(factory, actor, data):
                 selected is None or project_id is None or project_id in selected
             ):
                 items[item.item_id] = item
-    return await create(factory, actor, list(items.values()), data.parent_version_id)
+    jd = None
+    if data.resume_type == "TAILORED":
+        if data.target_jd_id is None or data.parent_version_id is None:
+            raise HTTPException(422, "定制简历必须指定 JD 和母版")
+        async with factory() as db:
+            jd = await get_jd(db, actor, data.target_jd_id)
+    match_score, gaps, risks = None, [], []
+    if jd:
+        for item in parent.items:
+            project_id = item.project_id or (item.source_id if item.source_type == "PROJECT" else None)
+            if item.source_type != "REPO_SCAN" and (
+                item.is_locked or selected is None or project_id is None or project_id in selected
+            ):
+                items[item.item_id] = item
+        match_score, gaps, risks = score_against_jd(items.values(), jd)
+        terms = [term.casefold() for term in (*jd.parsed_requirements.required, *jd.parsed_requirements.preferred, *jd.parsed_requirements.focus)]
+        items = dict(sorted(items.items(), key=lambda pair: (
+            pair[1].section != "header", pair[1].section != "education",
+            -sum(term in pair[1].text.casefold() for term in terms),
+        )))
+    return await create(factory, actor, list(items.values()), data.parent_version_id,
+                        resume_type=data.resume_type, target_jd_id=data.target_jd_id,
+                        match_score=match_score, gaps=gaps, risks=risks)
 
 
 async def save(factory, actor, parent_id, data):
     async with factory() as db:
         parent = await get_version(db, actor, parent_id)
+        jd = await get_jd(db, actor, parent.target_jd_id) if parent.target_jd_id else None
     previous = {item.item_id: item for item in parent.items}
     if data.unlocked_item_ids - {item.item_id for item in parent.items if item.is_locked}:
         raise HTTPException(422, "解锁条目不存在或未锁定")
@@ -124,4 +167,10 @@ async def save(factory, actor, parent_id, data):
     retained_or_unlocked = seen | data.unlocked_item_ids
     if any(item.is_locked and item.item_id not in retained_or_unlocked for item in parent.items):
         raise HTTPException(409, "请先解锁再移除条目")
-    return await create(factory, actor, items, parent_id)
+    if jd is not None:
+        match_score, gaps, risks = score_against_jd(items, jd)
+    else:
+        match_score, gaps, risks = parent.match_score, parent.gaps, parent.risks
+    return await create(factory, actor, items, parent_id, resume_type=parent.resume_type,
+                        target_jd_id=parent.target_jd_id, match_score=match_score,
+                        gaps=gaps, risks=risks)
