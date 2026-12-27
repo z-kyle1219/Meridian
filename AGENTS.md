@@ -20,7 +20,7 @@
 1. **开工前对齐**：读取 [testing/TEST_STATUS.md](testing/TEST_STATUS.md) 确认当前切片进度，对照 [docs/01_architecture_and_phases.md](docs/01_architecture_and_phases.md) 与 [testing/TEST_PLAN.md](testing/TEST_PLAN.md) 列出本切片涉及的迁移、接口、前端状态分支与验收闭环。禁止提前创建后续切片的表、路由、DTO 或占位任务。
 2. **实现与自检**：严格遵循 [docs/01_architecture_and_phases.md](docs/01_architecture_and_phases.md) 的模块调用边界、[docs/02_database_schema.md](docs/02_database_schema.md) 的确认事务与锁顺序、[docs/03_api_and_dto_contracts.md](docs/03_api_and_dto_contracts.md) 的 DTO 契约，以及 [testing/TESTING_GUIDE.md](testing/TESTING_GUIDE.md) §1 的防失真红线。
 3. **分层门禁验收**：按 [testing/TEST_PLAN.md](testing/TEST_PLAN.md) 确定本次变更适用的测试层级，再按 [testing/TESTING_GUIDE.md](testing/TESTING_GUIDE.md) 执行对应门禁并在 `testing/runs/` 留证（仅文档变更免跑测试门禁；涉及迁移脚本变更时必跑回退校验）。
-4. **快照更新与交付**：凭 `testing/runs/` 中的真实结果**覆盖更新** [testing/TEST_STATUS.md](testing/TEST_STATUS.md)，检查 `git diff`，向用户汇报执行命令、验证结果、剩余风险与拟提交范围。
+4. **快照更新与交付**：凭 `testing/runs/` 中的真实结果**覆盖更新** [testing/TEST_STATUS.md](testing/TEST_STATUS.md)，检查 `git diff`，按 [testing/TESTING_GUIDE.md](testing/TESTING_GUIDE.md) §5 逐条附上交付自检证据，并向用户汇报执行命令、验证结果、剩余风险与拟提交范围。
 
 ## 3. 文档维护铁律
 

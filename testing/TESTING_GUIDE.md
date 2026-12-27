@@ -17,10 +17,10 @@
 
 - **强制测试库隔离**：L2/L4 测试只能连接独立数据库 `meridian_test`。所有涉及数据库的 fixture 必须校验 `database_url().database == "meridian_test"`，不满足时拒绝执行，严禁指向开发库 `meridian` 跑自动化测试。
 - **数据隔离方式**：每个测试用例使用随机生成的独立账号（如 `f"{uuid4()}@example.org"`）校验多租户边界，不依赖全局预置种子用户，不在测试中调用 `Base.metadata.create_all`。
-- **Alembic 回退验证**：每次新增或修改 `backend/alembic/versions/` 下的迁移脚本，必须在 `meridian_test` 上完整执行：
-  1. `alembic upgrade head`
-  2. `alembic downgrade <上一版本 revision>`
-  3. `alembic upgrade head`
+- **Alembic 回退验证**：每次新增或修改 `backend/alembic/versions/` 下的迁移脚本，必须在 `meridian_test` 上带数据完整执行：
+  1. `alembic upgrade head`，并运行本切片测试写入新增表/新增枚举类型的数据（含父子引用等关联记录）
+  2. `alembic downgrade <上一切片末尾 revision>`（覆盖本切片全部新增迁移，而非仅相邻单个文件）
+  3. `alembic upgrade head`，并重新运行测试确认恢复正常
   确认单 head、外键约束生效且 `downgrade` 不级联删除 `vector` 等共享扩展。
 
 ---
@@ -56,3 +56,17 @@ Meridian 新架构测试统一位于 `backend/tests/`，按核心层与业务模
 | 真依赖端到端冒烟（L4） | `testing/runs/latest-live-smoke.log` | 连接真实 `.env` 依赖与 `meridian_test` 跑通本切片核心闭环，退出码 `0` |
 
 Windows PowerShell 下执行时统一使用仓库虚拟环境解释器 `.\.venv\Scripts\python.exe`，并通过环境变量注入 `.env.meridian.local` 中的 `meridian_test` 连接串与测试密钥（不在日志或文档中打印明文密码与 API Key）。
+
+---
+
+## 5. 切片交付前 5 项防复发自检清单（逐条附证据）
+
+每次切片开发完成、准备向用户汇报“已完成/可提交”前，**必须在最终回复中逐条列出以下 5 项的核对结果与真实证据**（若某项对本切片确实不适用，须写明不适用原因）。严禁只写一句“已全部自检通过”一笔带过：
+
+| # | 自检项 | 汇报时必须附上的真实证据 |
+|---|---|---|
+| 1 | **带数据回退** | 写明回退前 `meridian_test` 已写入本切片新数据（含关联子记录）的数量、执行回退的起止版本（`head → 上一切片起点 → head`）及退出码 |
+| 2 | **新路由与前端载荷** | 写明本切片新增路由挂载了哪个专属 422 `APIRoute`（未掉入全局默认报错文案），以及前端提交表单是否全部使用显式字段白名单（未用 `{ ...obj }` 整包透传给 `extra="forbid"` 接口） |
+| 3 | **派生值联动** | 写明主数据编辑、删除或状态流转后，哪些派生字段（分数、缺口、计数、状态徽章、摘要等）已同步重算或明确标注为静态快照 |
+| 4 | **恶意/边界输入用例** | 点名至少 1 个本切片新增的脏数据或边界测试用例函数名（如纯空格、坏格式/透明图、畸形模型 JSON、跨账号 UUID、非法状态跳转） |
+| 5 | **小白视角核对** | 写明已核对的页面交互细节：报错提示是否明确可操作、401 登录过期或接口失败时页面是否会卡死、展示给用户核对的信息是否精简可读 |
