@@ -1495,21 +1495,80 @@ function InterviewPanel({ token, version, jds }: { token: string; version?: Resu
     if (!id) return;
     let active = true;
     let timer: number | undefined;
-    async function recover() {
+    let controller: AbortController | undefined;
+    const seen = new Set<string>();
+
+    async function refreshSession(): Promise<Interview | undefined> {
+      const current = await request<Interview>(`interviews/${id}`, token);
+      if (!active) return undefined;
+      setSession(current);
+      setError("");
+      return current;
+    }
+
+    async function subscribe() {
       try {
-        const current = await request<Interview>(`interviews/${id}`, token);
-        if (!active) return;
-        setSession(current);
-        if (!current.ended_at) timer = window.setTimeout(recover, 2000);
-      } catch (err) {
-        if (active) {
-          setError(String((err as Error).message) + "。可点击重新连接。");
+        const current = await refreshSession();
+        if (!active || !current || current.ended_at) return;
+        controller = new AbortController();
+        const response = await apiFetch(`/api/v1/interviews/${id}/events`, token, {
+          headers: { Authorization: "Bearer " + token, Accept: "text/event-stream" },
+          signal: controller.signal,
+        });
+        if (!response.ok || !response.body) {
+          throw new Error(`事件流连接失败（HTTP ${response.status}）`);
         }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let closed = false;
+        while (active) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
+          let shouldRefresh = false;
+          for (const frame of frames) {
+            if (!frame.trim() || frame.startsWith(":")) continue;
+            let eventId = "";
+            let eventType = "";
+            for (const line of frame.split("\n")) {
+              if (line.startsWith("id:")) eventId = line.slice(3).trim();
+              if (line.startsWith("event:")) eventType = line.slice(6).trim();
+            }
+            if (eventType === "error") {
+              throw new Error("实时连接中断");
+            }
+            if (eventId && seen.has(eventId)) continue;
+            if (eventId) seen.add(eventId);
+            if (eventType === "question" || eventType === "answered" || eventType === "closed" || eventType === "review_ready") {
+              shouldRefresh = true;
+              if (eventType === "closed") closed = true;
+            }
+          }
+          if (shouldRefresh) {
+            const latest = await refreshSession();
+            if (!active || !latest || latest.ended_at || closed) return;
+          }
+        }
+        if (active) {
+          timer = window.setTimeout(() => void subscribe(), 1000);
+        }
+      } catch (err) {
+        if (!active || (err as Error).name === "AbortError") return;
+        setError(String((err as Error).message) + "。正在自动重连，也可点击重新连接。");
+        timer = window.setTimeout(() => void subscribe(), 2000);
       }
     }
-    void recover();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [id, token, busy]);
+
+    void subscribe();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [id, token]);
 
   async function run(operation: () => Promise<Interview>) {
     setError("");

@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy import text
 
 from ...core.auth import Actor
-from ...core import llm_gateway
+from ...core import llm_gateway, redis_bus
 from ..persona import service as persona
 from ..resume import jd_service, service as resume
 from .schemas import Session, Turn, Verdict
@@ -131,7 +131,7 @@ async def pending(db):
     return [(Actor(user_id=uid), sid) for uid, sid in rows]
 
 
-async def process(factory, actor, sid):
+async def process(factory, actor, sid, *, redis_client=None):
     async with factory() as db:
         session = await get(db, actor, sid)
         turn = session.turns[-1]
@@ -171,6 +171,7 @@ async def process(factory, actor, sid):
         question = raw.get("question")
         if not isinstance(question, str) or not question.strip() or len(question) > 1000:
             raise llm_gateway.LLMUnavailable("面试题生成结果无效")
+    published = None
     async with factory.begin() as db:
         updated = await get(db, actor, sid, lock=True)
         current = updated.turns[-1]
@@ -180,5 +181,9 @@ async def process(factory, actor, sid):
                          {"id": turn.id, "verdict": verdict.model_dump_json()})
         if probe:
             await _insert_question(db, sid, turn.turn_index + 1, topic, depth, question.strip())
+            published = ("question", turn.turn_index + 1)
         else:
             await end(db, actor, sid)
+            published = ("closed", turn.turn_index)
+    if published:
+        await redis_bus.publish_interview_event(redis_client, sid, published[0], published[1])

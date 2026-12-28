@@ -7,12 +7,13 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import text
 
-from backend.app.core import llm_gateway
+from backend.app.core import llm_gateway, redis_bus
 from backend.app.core.auth import Actor
 from backend.app.core.database import create_pool, create_session_factory
 from backend.app.modules.interview import service as interview_service
 from backend.app.modules.interview.schemas import Session, Turn, Verdict
 from backend.app.modules.resume import service as resume
+from backend.app.workers import interview as interview_worker
 from backend.tests.test_persona import client, register
 from backend.tests.test_resume import confirm_project
 
@@ -316,3 +317,99 @@ def test_dirty_llm_verdict_and_late_worker_after_manual_end(client, monkeypatch,
     assert body["ended_at"] is not None
     assert len(body["turns"]) == 1
     assert body["turns"][0]["critic_verdict"] is None
+
+
+def test_arq_enqueue_and_redis_pubsub_sse_stream(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+    _, headers = register(client)
+    confirm_project(client, headers, "实时推送引擎")
+    master = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert master.status_code == 201
+
+    enqueued = []
+    published = []
+    orig_enqueue = redis_bus.enqueue_interview_turn
+    orig_publish = redis_bus.publish_interview_event
+
+    async def spy_enqueue(arq_pool, user_id, session_id, turn_index):
+        ok = await orig_enqueue(arq_pool, user_id, session_id, turn_index)
+        enqueued.append((session_id, turn_index, ok))
+        return ok
+
+    async def spy_publish(redis_client, session_id, event_type, turn_index):
+        ok = await orig_publish(redis_client, session_id, event_type, turn_index)
+        published.append((session_id, event_type, turn_index, ok))
+        return ok
+
+    monkeypatch.setattr(redis_bus, "enqueue_interview_turn", spy_enqueue)
+    monkeypatch.setattr(redis_bus, "publish_interview_event", spy_publish)
+
+    async def fake_llm(system_prompt, payload):
+        if "影子考官" in system_prompt:
+            return {"result": "PASS", "is_rote": False, "diagnosis": "清晰完整", "score": 90}
+        return {"question": f"继续追问 {payload['topic']} 第 {payload['depth']} 层。"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", fake_llm)
+
+    started = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT", "resume_version_id": master.json()["id"],
+    })
+    assert started.status_code == 201
+    sid = UUID(started.json()["id"])
+    path = f"interviews/{sid}"
+
+    # Verify ARQ WorkerSettings registers evaluate_interview_turn
+    assert interview_worker.evaluate_interview_turn in interview_worker.WorkerSettings.functions
+
+    submitted = client.post(
+        f"{path}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "通过 Redis Pub/Sub 通知 SSE 推送。"},
+    )
+    assert submitted.status_code == 202
+    assert any(item[0] == sid and item[1] == 1 and item[2] is True for item in enqueued)
+    assert any(item[0] == sid and item[1] == "answered" and item[2] == 1 and item[3] is True for item in published)
+
+    _poll_until(
+        lambda: body if len((body := client.get(path, headers=headers).json())["turns"]) >= 2 else None
+    )
+    assert any(item[0] == sid and item[1] == "question" and item[2] == 2 and item[3] is True for item in published)
+
+    # Stream SSE while open, end session from another thread, verify live Redis Pub/Sub push closes stream
+    def close_soon():
+        time.sleep(0.25)
+        client.post(f"{path}/end", headers=headers)
+
+    closer = threading.Thread(target=close_soon, daemon=True)
+    closer.start()
+    chunks = []
+    with client.stream("GET", f"{path}/events", headers=headers) as stream:
+        assert stream.status_code == 200
+        for line in stream.iter_lines():
+            if line:
+                chunks.append(line)
+    closer.join(timeout=5)
+    joined = "\n".join(chunks)
+    assert f"id: {sid}/1/question" in joined
+    assert f"id: {sid}/2/question" in joined
+    assert f"id: {sid}/2/closed" in joined
+    assert "event: closed" in joined
+
+    # Degraded mode: Redis/ARQ unavailable must still accept answers (202) and serve SSE fallback without 500
+    started2 = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT", "resume_version_id": master.json()["id"],
+    })
+    assert started2.status_code == 201
+    sid2 = UUID(started2.json()["id"])
+    path2 = f"interviews/{sid2}"
+    monkeypatch.setattr(client.app.state, "arq_pool", None)
+    monkeypatch.setattr(client.app.state, "redis", None)
+    degraded = client.post(
+        f"{path2}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "降级模式提交测试"},
+    )
+    assert degraded.status_code == 202
+    assert client.post(f"{path2}/end", headers=headers).status_code == 200
+    assert "event: closed" in client.get(f"{path2}/events", headers=headers).text

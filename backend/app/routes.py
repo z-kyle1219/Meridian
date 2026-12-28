@@ -1,6 +1,6 @@
 import asyncio
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .core import auth
+from .core import auth, redis_bus
 from .modules.resume import jd_schemas as jd_dto, jd_service
 from .modules.persona import repos, scanner, service
 from .modules.resume import schemas as resume_dto, service as resume_service
@@ -175,18 +175,32 @@ async def get_interview(id: UUID, db: DB, user: User) -> interview_dto.Session:
 
 
 @interview_router.post("/interviews/{id}/answers", status_code=202)
-async def answer_interview(id: UUID, request: Request, db: DB, user: User,
+async def answer_interview(id: UUID, request: Request, user: User,
                           data: interview_dto.Answer) -> interview_dto.Session:
     try:
         key = UUID(request.headers.get("Idempotency-Key", ""))
     except ValueError:
         raise HTTPException(422, "Idempotency-Key 必须是 UUID") from None
-    return await interview_service.answer(db, user, id, data, key)
+    async with request.app.state.session_factory.begin() as db:
+        session = await interview_service.answer(db, user, id, data, key)
+    await redis_bus.enqueue_interview_turn(
+        getattr(request.app.state, "arq_pool", None), user.user_id, id, data.turn_index
+    )
+    await redis_bus.publish_interview_event(
+        getattr(request.app.state, "redis", None), id, "answered", data.turn_index
+    )
+    return session
 
 
 @interview_router.post("/interviews/{id}/end")
-async def end_interview(id: UUID, db: DB, user: User) -> interview_dto.Session:
-    return await interview_service.end(db, user, id)
+async def end_interview(id: UUID, request: Request, user: User) -> interview_dto.Session:
+    async with request.app.state.session_factory.begin() as db:
+        session = await interview_service.end(db, user, id)
+    if session.turns:
+        await redis_bus.publish_interview_event(
+            getattr(request.app.state, "redis", None), id, "closed", session.turns[-1].turn_index
+        )
+    return session
 
 
 @interview_router.get("/interviews/{id}/events")
@@ -197,24 +211,57 @@ async def interview_events(id: UUID, request: Request, user: User):
 
     async def events():
         seen = set()
-        for _ in range(30):
-            if await request.is_disconnected():
-                return
-            async with factory() as db:
-                session = await interview_service.get(db, user, id)
-            signals = [("question", turn.turn_index) for turn in session.turns]
-            signals += [("answered", turn.turn_index) for turn in session.turns if turn.answered_at]
-            if session.ended_at:
-                signals.append(("closed", session.turns[-1].turn_index))
-            for kind, index in signals:
-                if (kind, index) not in seen:
-                    seen.add((kind, index))
-                    yield (f"id: {id}/{index}/{kind}\nevent: {kind}\n"
-                           f'data: {{"session_id":"{id}","turn_index":{index},"type":"{kind}"}}\n\n')
-            if session.ended_at:
-                return
-            yield ": heartbeat\n\n"
-            await asyncio.sleep(1)
+        pubsub = None
+        redis_client = getattr(request.app.state, "redis", None)
+        channel = redis_bus.interview_channel(id)
+        if redis_client is not None:
+            try:
+                pubsub = redis_client.pubsub()
+                await pubsub.subscribe(channel)
+            except Exception:
+                if pubsub is not None:
+                    await pubsub.aclose()
+                pubsub = None
+        try:
+            for _ in range(30):
+                if await request.is_disconnected():
+                    return
+                async with factory() as db:
+                    session = await interview_service.get(db, user, id)
+                signals = [("question", turn.turn_index) for turn in session.turns]
+                signals += [("answered", turn.turn_index) for turn in session.turns if turn.answered_at]
+                if session.ended_at and session.turns:
+                    signals.append(("closed", session.turns[-1].turn_index))
+                for kind, index in signals:
+                    if (kind, index) not in seen:
+                        seen.add((kind, index))
+                        yield (f"id: {id}/{index}/{kind}\nevent: {kind}\n"
+                               f'data: {{"session_id":"{id}","turn_index":{index},"type":"{kind}"}}\n\n')
+                if session.ended_at:
+                    return
+                if pubsub is not None:
+                    try:
+                        msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                        if msg is None:
+                            yield ": heartbeat\n\n"
+                    except Exception:
+                        await pubsub.aclose()
+                        pubsub = None
+                        yield ": heartbeat\n\n"
+                        await asyncio.sleep(1)
+                else:
+                    yield ": heartbeat\n\n"
+                    await asyncio.sleep(1)
+        except Exception:
+            req_id = str(uuid4())
+            yield f'event: error\ndata: {{"code":"STREAM_ERROR","request_id":"{req_id}"}}\n\n'
+        finally:
+            if pubsub is not None:
+                try:
+                    await pubsub.unsubscribe(channel)
+                except Exception:
+                    pass
+                await pubsub.aclose()
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

@@ -1,4 +1,5 @@
 import asyncio
+import os
 from uuid import uuid4
 from contextlib import asynccontextmanager
 
@@ -12,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .core.database import create_pool, create_session_factory
+from .core import redis_bus
 from .routes import router
 from .workers.repo_scan import run_worker
 from .workers.interview import run_interviews
@@ -20,16 +22,26 @@ from .workers.interview import run_interviews
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     engine = create_pool()
+    redis_client = redis_bus.create_redis()
+    arq_pool = await redis_bus.create_arq_pool()
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
+    app.state.redis = redis_client
+    app.state.arq_pool = arq_pool
     stop = asyncio.Event()
-    worker = asyncio.create_task(run_worker(app.state.session_factory, stop))
-    interviews = asyncio.create_task(run_interviews(app.state.session_factory, stop))
+    tasks = [asyncio.create_task(run_worker(app.state.session_factory, stop))]
+    if os.getenv("MERIDIAN_EMBEDDED_WORKER", "1") != "0":
+        tasks.append(asyncio.create_task(
+            run_interviews(app.state.session_factory, stop, redis_client=redis_client)
+        ))
     try:
         yield
     finally:
         stop.set()
-        await asyncio.gather(worker, interviews)
+        await asyncio.gather(*tasks)
+        if arq_pool is not None:
+            await arq_pool.aclose()
+        await redis_client.aclose()
         await engine.dispose()
 
 
