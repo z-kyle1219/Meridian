@@ -104,7 +104,7 @@ class Profile(Fields):
 
 
 class Evidence(DTO):
-    source_type: Literal["INTAKE", "CHAT", "RESUME_PDF", "MANUAL_PROJECT", "REPO_SCAN"]
+    source_type: Literal["INTAKE", "CHAT", "RESUME_PDF", "MANUAL_PROJECT", "REPO_SCAN", "INTERVIEW_REVIEW"]
     source_id: UUID
     item_key: str
 
@@ -149,11 +149,41 @@ class RepoAccepted(DTO):
     scan_status: Literal["PENDING"] = "PENDING"
 
 
+BlindSpotCategory = Literal["TECH_DEPTH", "ARCHITECTURE", "PROJECT_TRUTH", "EXPRESSION"]
+
+
+class BlindSpotFields(DTO):
+    skill_tag: str = Field(min_length=1, max_length=120)
+    category: BlindSpotCategory = "TECH_DEPTH"
+    severity: int = Field(ge=1, le=5)
+    failure_quote: str = Field(min_length=1, max_length=2000)
+    expected_standard: str = Field(min_length=1, max_length=1000)
+    action_item: str = Field(min_length=1, max_length=1000)
+
+
+class BlindSpotPatch(DTO):
+    skill_tag: str | None = Field(None, min_length=1, max_length=120)
+    category: BlindSpotCategory | None = None
+    severity: int | None = Field(None, ge=1, le=5)
+    failure_quote: str | None = Field(None, min_length=1, max_length=2000)
+    expected_standard: str | None = Field(None, min_length=1, max_length=1000)
+    action_item: str | None = Field(None, min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def nonempty(self):
+        if not self.model_fields_set or any(getattr(self, k) is None for k in self.model_fields_set):
+            raise ValueError("请填写至少一项盲区修改字段")
+        return self
+
+
 class Spot(DTO):
     id: UUID
     skill_tag: str
+    category: BlindSpotCategory = "TECH_DEPTH"
     severity: int = Field(ge=1, le=5)
     status: str
+    hit_count: int = 1
+    failure_quote: str = ""
     expected_standard: str
     action_item: str
     evidence: Evidence
@@ -174,7 +204,7 @@ class Context(DTO):
 
 class Candidate(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN"]
+    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT"]
     evidence: Evidence
     payload: dict
     confirmation_status: Literal["PENDING_USER"]
@@ -214,7 +244,7 @@ class ChatEnvelope(DTO):
 
 class Decision(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN"]
+    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT"]
     action: Literal["CONFIRM", "REJECT"]
     edited_payload: dict[str, Any] | None = None
 
@@ -229,6 +259,13 @@ class Decision(DTO):
         if self.edited_payload is not None:
             if self.kind == "PROFILE":
                 validated = Patch.model_validate(self.edited_payload)
+                object.__setattr__(
+                    self,
+                    "edited_payload",
+                    validated.model_dump(mode="json", exclude_unset=True),
+                )
+            elif self.kind == "BLIND_SPOT":
+                validated = BlindSpotPatch.model_validate(self.edited_payload)
                 object.__setattr__(
                     self,
                     "edited_payload",

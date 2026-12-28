@@ -12,6 +12,8 @@ from backend.app.core.auth import Actor
 from backend.app.core.database import create_pool, create_session_factory
 from backend.app.modules.interview import service as interview_service
 from backend.app.modules.interview.schemas import Session, Turn, Verdict
+from backend.app.modules.persona import service as persona_service
+from backend.app.modules.persona.schemas import Evidence as PersonaEvidence
 from backend.app.modules.resume import service as resume
 from backend.app.workers import interview as interview_worker
 from backend.tests.test_persona import client, register
@@ -413,3 +415,237 @@ def test_arq_enqueue_and_redis_pubsub_sse_stream(client, monkeypatch, tmp_path):
     assert degraded.status_code == 202
     assert client.post(f"{path2}/end", headers=headers).status_code == 200
     assert "event: closed" in client.get(f"{path2}/events", headers=headers).text
+
+
+def test_slice7_async_review_idempotency_blind_spot_gate_and_next_session_topics(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+    _, headers = register(client)
+    _, other = register(client)
+    confirm_project(client, headers, "缓存架构")
+    confirm_project(client, headers, "消息队列")
+    confirm_project(client, headers, "数据库事务")
+    master = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert master.status_code == 201
+    resume_id = master.json()["id"]
+
+    async def intercept_llm(system_prompt, payload):
+        if "影子考官" in system_prompt:
+            return {
+                "result": "INTERCEPT",
+                "is_rote": True,
+                "diagnosis": "未能说明缓存击穿与降级策略",
+                "score": 35,
+            }
+        return {"question": f"继续追问 {payload['topic']} 的边界情况。"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", intercept_llm)
+
+    # Verify ARQ WorkerSettings registers extract_interview_review
+    assert interview_worker.extract_interview_review in interview_worker.WorkerSettings.functions
+
+    started = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT", "resume_version_id": resume_id,
+    })
+    assert started.status_code == 201
+    sid = UUID(started.json()["id"])
+    path = f"interviews/{sid}"
+
+    ans = client.post(
+        f"{path}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "我们就加了个 Redis 缓存。"},
+    )
+    assert ans.status_code == 202
+    _poll_until(
+        lambda: body if len((body := client.get(path, headers=headers).json())["turns"]) >= 2 else None
+    )
+
+    ended = client.post(f"{path}/end", headers=headers)
+    assert ended.status_code == 200
+    assert ended.json()["extraction_status"] == "PENDING"
+
+    # Wait for async review extraction to finish and propose blind spot candidate
+    _poll_until(
+        lambda: body if (body := client.get(path, headers=headers).json())["extraction_status"] == "DONE" else None
+    )
+    assert "event: review_ready" in client.get(f"{path}/events", headers=headers).text
+
+    queue = client.get("persona/candidates", headers=headers).json()
+    spot_candidates = [c for c in queue["candidates"] if c["kind"] == "BLIND_SPOT"]
+    assert len(spot_candidates) == 1
+    spot_cand = spot_candidates[0]
+    assert spot_cand["evidence"]["source_type"] == "INTERVIEW_REVIEW"
+    assert spot_cand["evidence"]["source_id"] == str(sid)
+
+    # Idempotency: retrying extraction or re-proposing same source must not duplicate candidate
+    async def retry_propose():
+        engine = create_pool()
+        try:
+            factory = create_session_factory(engine)
+            async with factory() as db:
+                uid = await db.scalar(text("SELECT user_id FROM mock_sessions WHERE id=:sid"), {"sid": sid})
+            assert await interview_service.extract_review(factory, Actor(user_id=uid), sid) is False
+            async with factory.begin() as db:
+                await persona_service.propose(
+                    db,
+                    Actor(user_id=uid),
+                    PersonaEvidence(
+                        source_type="INTERVIEW_REVIEW",
+                        source_id=sid,
+                        item_key=spot_cand["evidence"]["item_key"],
+                    ),
+                    "BLIND_SPOT",
+                    spot_cand["payload"],
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(retry_propose())
+    queue_after_retry = client.get("persona/candidates", headers=headers).json()
+    assert len([c for c in queue_after_retry["candidates"] if c["kind"] == "BLIND_SPOT"]) == 1
+
+    # Unconfirmed blind spot must NOT appear in GET /persona/spots, snapshot, or next interview topics
+    assert client.get("persona/spots", headers=headers).json() == []
+    before_profile = client.get("persona", headers=headers).json()
+    assert not before_profile["persona_snapshot"].get("blind_spots")
+
+    before_next = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT", "resume_version_id": resume_id,
+    })
+    assert before_next.status_code == 201
+    assert "高并发分布式锁盲区" not in before_next.json()["initial_topics"]
+    assert client.post(f"interviews/{before_next.json()['id']}/end", headers=headers).status_code == 200
+
+    # Confirm blind spot with edited skill_tag & severity=5
+    confirm = client.post("persona/decisions", headers=headers, json={
+        "revision": queue["revision"],
+        "decisions": [{
+            "id": spot_cand["id"],
+            "kind": "BLIND_SPOT",
+            "action": "CONFIRM",
+            "edited_payload": {
+                "skill_tag": "高并发分布式锁盲区",
+                "severity": 5,
+            },
+        }],
+    })
+    assert confirm.status_code == 200
+    assert confirm.json()["revision"] == before_profile["revision"] + 1
+    assert any(
+        s["skill_tag"] == "高并发分布式锁盲区"
+        for s in confirm.json()["persona_snapshot"].get("blind_spots", [])
+    )
+
+    confirmed_spots = client.get("persona/spots", headers=headers).json()
+    assert len(confirmed_spots) == 1
+    assert confirmed_spots[0]["skill_tag"] == "高并发分布式锁盲区"
+    assert confirmed_spots[0]["severity"] == 5
+    assert client.get("persona/spots", headers=other).json() == []
+
+    # Next interview must prioritize the confirmed unresolved blind spot first
+    after_next = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT", "resume_version_id": resume_id,
+    })
+    assert after_next.status_code == 201
+    after_body = after_next.json()
+    assert after_body["initial_topics"][0] == "高并发分布式锁盲区"
+    assert after_body["turns"][0]["skill_topic"] == "高并发分布式锁盲区"
+    assert client.post(f"interviews/{after_body['id']}/end", headers=headers).status_code == 200
+
+
+def test_slice7_blind_spot_rejection_never_requeues_and_dirty_edit_422(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+    _, headers = register(client)
+    confirm_project(client, headers, "限流网关")
+    master = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert master.status_code == 201
+
+    started = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT", "resume_version_id": master.json()["id"],
+    })
+    assert started.status_code == 201
+    sid = UUID(started.json()["id"])
+    path = f"interviews/{sid}"
+
+    # "不会" triggers deterministic SKIP verdict, then end session to trigger review extraction
+    ans = client.post(
+        f"{path}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "不会"},
+    )
+    assert ans.status_code == 202
+    _poll_until(
+        lambda: body if (body := client.get(path, headers=headers).json())["turns"][0]["critic_verdict"] is not None else None
+    )
+    assert client.post(f"{path}/end", headers=headers).status_code == 200
+    _poll_until(
+        lambda: body if (body := client.get(path, headers=headers).json())["extraction_status"] == "DONE" else None
+    )
+
+    queue = client.get("persona/candidates", headers=headers).json()
+    spot_cand = next(c for c in queue["candidates"] if c["kind"] == "BLIND_SPOT")
+    before_rev = queue["revision"]
+
+    # Dirty edits must return 422
+    bad_severity = client.post("persona/decisions", headers=headers, json={
+        "revision": before_rev,
+        "decisions": [{
+            "id": spot_cand["id"],
+            "kind": "BLIND_SPOT",
+            "action": "CONFIRM",
+            "edited_payload": {"severity": 9},
+        }],
+    })
+    assert bad_severity.status_code == 422
+
+    reject_with_edit = client.post("persona/decisions", headers=headers, json={
+        "revision": before_rev,
+        "decisions": [{
+            "id": spot_cand["id"],
+            "kind": "BLIND_SPOT",
+            "action": "REJECT",
+            "edited_payload": {"skill_tag": "非法编辑"},
+        }],
+    })
+    assert reject_with_edit.status_code == 422
+
+    # Valid rejection leaves revision and formal spots unchanged
+    rejected = client.post("persona/decisions", headers=headers, json={
+        "revision": before_rev,
+        "decisions": [{
+            "id": spot_cand["id"],
+            "kind": "BLIND_SPOT",
+            "action": "REJECT",
+        }],
+    })
+    assert rejected.status_code == 200
+    assert rejected.json()["revision"] == before_rev
+    assert client.get("persona/spots", headers=headers).json() == []
+
+    # Re-proposing the rejected evidence must NOT re-enter PENDING_USER queue
+    async def repropose_rejected():
+        engine = create_pool()
+        try:
+            factory = create_session_factory(engine)
+            async with factory() as db:
+                uid = await db.scalar(text("SELECT user_id FROM mock_sessions WHERE id=:sid"), {"sid": sid})
+            async with factory.begin() as db:
+                await persona_service.propose(
+                    db,
+                    Actor(user_id=uid),
+                    PersonaEvidence(
+                        source_type="INTERVIEW_REVIEW",
+                        source_id=sid,
+                        item_key=spot_cand["evidence"]["item_key"],
+                    ),
+                    "BLIND_SPOT",
+                    spot_cand["payload"],
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(repropose_rejected())
+    after_queue = client.get("persona/candidates", headers=headers).json()
+    assert not any(c["kind"] == "BLIND_SPOT" for c in after_queue["candidates"])

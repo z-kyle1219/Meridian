@@ -53,3 +53,19 @@ class Session(DTO):
     overall_score: int | None = None
     summary: str | None = None
     turns: list[Turn] = Field(default_factory=list)
+
+
+class TurnEvidence(DTO):
+    turn_id: UUID
+    turn_index: int
+    skill_topic: str
+    probe_depth: int
+    interviewer_question: str
+    user_answer: str | None = None
+    verdict: Verdict | None = None
+
+
+class Review(DTO):
+    session_id: UUID
+    summary: str
+    turns: list[TurnEvidence] = Field(default_factory=list)

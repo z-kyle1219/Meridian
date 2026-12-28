@@ -13,8 +13,23 @@ const labels = {
 type Key = keyof typeof labels;
 const keys = Object.keys(labels) as Key[];
 
-type SourceType = "INTAKE" | "CHAT" | "RESUME_PDF" | "MANUAL_PROJECT" | "REPO_SCAN";
+type SourceType = "INTAKE" | "CHAT" | "RESUME_PDF" | "MANUAL_PROJECT" | "REPO_SCAN" | "INTERVIEW_REVIEW";
 type Evidence = { source_type: SourceType; source_id: string; item_key: string };
+type BlindSpotCategory = "TECH_DEPTH" | "ARCHITECTURE" | "PROJECT_TRUTH" | "EXPRESSION";
+type BlindSpotPayload = {
+  skill_tag: string;
+  category: BlindSpotCategory;
+  severity: number;
+  failure_quote: string;
+  expected_standard: string;
+  action_item: string;
+};
+type Spot = BlindSpotPayload & {
+  id: string;
+  status: string;
+  hit_count: number;
+  evidence: Evidence;
+};
 type ProfileFields = Partial<Record<Key, string | string[] | null>>;
 type ProjectFields = {
   name: string;
@@ -84,6 +99,14 @@ type Candidate =
       payload: ProjectFields;
       confirmation_status: "PENDING_USER";
       base_revision: number;
+    }
+  | {
+      id: string;
+      kind: "BLIND_SPOT";
+      evidence: Evidence;
+      payload: BlindSpotPayload;
+      confirmation_status: "PENDING_USER";
+      base_revision: null;
     };
 
 type Queue = { revision: number; candidates: Candidate[] };
@@ -113,9 +136,17 @@ type ProjectDraft = {
   actions: string;
   metrics: string;
 };
+type BlindSpotDraft = {
+  skill_tag: string;
+  category: BlindSpotCategory;
+  severity: string;
+  expected_standard: string;
+  action_item: string;
+};
 type CandidateDraft =
   | { kind: "PROFILE"; fields: ProfileDraft; expanded: boolean }
-  | { kind: "PROJECT"; project: ProjectDraft };
+  | { kind: "PROJECT"; project: ProjectDraft }
+  | { kind: "BLIND_SPOT"; spot: BlindSpotDraft };
 
 type ChatEntry = {
   turn: number;
@@ -131,6 +162,7 @@ const chatPrompts = [
 
 const sourceLabels: Record<SourceType, string> = {
   REPO_SCAN: "仓库静态扫描",
+  INTERVIEW_REVIEW: "来自面试复盘",
   CHAT: "来自建档对话",
   RESUME_PDF: "来自简历 PDF",
   INTAKE: "来自手填资料",
@@ -249,6 +281,18 @@ function draftToProjectFields(draft: ProjectDraft): ProjectFields {
 function candidateToDraft(item: Exclude<Candidate, { kind: "REPO_SCAN" }>): CandidateDraft {
   if (item.kind === "PROJECT") {
     return { kind: "PROJECT", project: projectToDraft(item.payload) };
+  }
+  if (item.kind === "BLIND_SPOT") {
+    return {
+      kind: "BLIND_SPOT",
+      spot: {
+        skill_tag: item.payload.skill_tag,
+        category: item.payload.category,
+        severity: String(item.payload.severity),
+        expected_standard: item.payload.expected_standard,
+        action_item: item.payload.action_item,
+      },
+    };
   }
   return {
     kind: "PROFILE",
@@ -544,7 +588,7 @@ export default function Meridian() {
 }
 
 function Workspace({ token, onboarding }: { token: string; onboarding: boolean }) {
-  const [state, setState] = useState<{ profile: WorkspaceProfile; queue: Queue }>();
+  const [state, setState] = useState<{ profile: WorkspaceProfile; queue: Queue; spots: Spot[] }>();
   const [editing, setEditing] = useState(onboarding);
   const [manualDraft, setManualDraft] = useState<ProfileDraft>({});
   const [projectMode, setProjectMode] = useState(false);
@@ -566,11 +610,12 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
   const [message, setMessage] = useState("");
 
   async function refresh() {
-    const [queue, profile] = await Promise.all([
+    const [queue, profile, spots] = await Promise.all([
       request<Queue>("persona/candidates", token),
       request<WorkspaceProfile>("persona", token),
+      request<Spot[]>("persona/spots", token),
     ]);
-    setState({ profile, queue });
+    setState({ profile, queue, spots });
     setCandidateDrafts(prev => {
       const next: Record<string, CandidateDraft> = {};
       for (const item of queue.candidates) {
@@ -804,9 +849,30 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
     }
   }
 
-  function buildEditedPayload(item: Candidate): ProfileFields | ProjectFields | undefined {
+  function buildEditedPayload(
+    item: Candidate
+  ): ProfileFields | ProjectFields | Partial<BlindSpotPayload> | undefined {
     if (item.kind === "REPO_SCAN") return undefined;
     const draft = candidateDrafts[item.id] ?? candidateToDraft(item);
+    if (draft.kind === "BLIND_SPOT") {
+      const skill_tag = draft.spot.skill_tag.trim();
+      const expected_standard = draft.spot.expected_standard.trim();
+      const action_item = draft.spot.action_item.trim();
+      const severity = Number(draft.spot.severity);
+      if (!skill_tag || !expected_standard || !action_item) {
+        throw new Error("盲区标签、预期标准与改进动作不能为空");
+      }
+      if (!Number.isInteger(severity) || severity < 1 || severity > 5) {
+        throw new Error("盲区严重度须为 1 至 5 的整数");
+      }
+      return {
+        skill_tag,
+        category: draft.spot.category,
+        severity,
+        expected_standard,
+        action_item,
+      };
+    }
     if (draft.kind === "PROJECT") {
       const project = draftToProjectFields(draft.project);
       if (!project.name) {
@@ -845,9 +911,11 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
           ? "已拒绝该条候选更新"
           : item.kind === "REPO_SCAN"
             ? "仓库代码实证已确认入库，后续简历与面试将自动引用"
-            : item.kind === "PROJECT"
-              ? "项目卡片已确认并写入正式档案"
-              : "基础档案已确认更新"
+            : item.kind === "BLIND_SPOT"
+              ? "知识盲区已确认入库，下一场模拟面试将按严重度优先考察"
+              : item.kind === "PROJECT"
+                ? "项目卡片已确认并写入正式档案"
+                : "基础档案已确认更新"
       );
       await refresh();
     } catch (err) {
@@ -888,7 +956,7 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
     }
   }
 
-  async function resubmitStaleCandidate(item: Exclude<Candidate, { kind: "REPO_SCAN" }>) {
+  async function resubmitStaleCandidate(item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" }>) {
     if (!state) return;
     setBusy(true);
     setError("");
@@ -928,7 +996,8 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
         </p>
       )}
       {state && <ResumeWorkspace token={token} projects={state.profile.projects}
-        directions={Array.isArray(state.profile.target_directions) ? state.profile.target_directions : []} />}
+        directions={Array.isArray(state.profile.target_directions) ? state.profile.target_directions : []}
+        onReviewReady={() => void refresh()} />}
       {state && (
         <div className="columns">
           {/* 左栏：两轮建档对话 + PDF 简历导入与可编辑原文 */}
@@ -1127,6 +1196,111 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
                     );
                   }
 
+                  if (item.kind === "BLIND_SPOT") {
+                    const spotDraft = candidateDrafts[item.id] ?? candidateToDraft(item);
+                    const spotFields = spotDraft.kind === "BLIND_SPOT" ? spotDraft.spot : {
+                      skill_tag: item.payload.skill_tag,
+                      category: item.payload.category,
+                      severity: String(item.payload.severity),
+                      expected_standard: item.payload.expected_standard,
+                      action_item: item.payload.action_item,
+                    };
+                    return (
+                      <form
+                        key={item.id}
+                        className="candidate-card is-project"
+                        onSubmit={event => {
+                          event.preventDefault();
+                          void decideSingle(item, "CONFIRM");
+                        }}
+                      >
+                        <div className="candidate-head">
+                          <strong>知识盲区候选 · 严重度 {spotFields.severity}/5</strong>
+                          <span className="meta-tag">{sourceLabels.INTERVIEW_REVIEW}</span>
+                        </div>
+                        <p className="repo-source-line">原回答摘录：{item.payload.failure_quote}</p>
+                        <label>
+                          盲区考点
+                          <input
+                            value={spotFields.skill_tag}
+                            maxLength={120}
+                            onChange={event =>
+                              setCandidateDrafts(prev => ({
+                                ...prev,
+                                [item.id]: {
+                                  kind: "BLIND_SPOT",
+                                  spot: { ...spotFields, skill_tag: event.target.value },
+                                },
+                              }))
+                            }
+                          />
+                        </label>
+                        <label>
+                          严重度（1–5）
+                          <select
+                            value={spotFields.severity}
+                            onChange={event =>
+                              setCandidateDrafts(prev => ({
+                                ...prev,
+                                [item.id]: {
+                                  kind: "BLIND_SPOT",
+                                  spot: { ...spotFields, severity: event.target.value },
+                                },
+                              }))
+                            }
+                          >
+                            {["5", "4", "3", "2", "1"].map(level => (
+                              <option key={level} value={level}>{level}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          预期标准
+                          <textarea
+                            value={spotFields.expected_standard}
+                            maxLength={1000}
+                            onChange={event =>
+                              setCandidateDrafts(prev => ({
+                                ...prev,
+                                [item.id]: {
+                                  kind: "BLIND_SPOT",
+                                  spot: { ...spotFields, expected_standard: event.target.value },
+                                },
+                              }))
+                            }
+                          />
+                        </label>
+                        <label>
+                          改进动作
+                          <textarea
+                            value={spotFields.action_item}
+                            maxLength={1000}
+                            onChange={event =>
+                              setCandidateDrafts(prev => ({
+                                ...prev,
+                                [item.id]: {
+                                  kind: "BLIND_SPOT",
+                                  spot: { ...spotFields, action_item: event.target.value },
+                                },
+                              }))
+                            }
+                          />
+                        </label>
+                        <div className="actions">
+                          <button disabled={busy}>确认纳入盲区</button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy}
+                            onClick={() => void decideSingle(item, "REJECT")}
+                          >
+                            拒绝
+                          </button>
+                        </div>
+                      </form>
+                    );
+                  }
+
                   const stale = item.base_revision !== state.queue.revision;
                   const draft = candidateDrafts[item.id] ?? candidateToDraft(item);
                   const sourceText =
@@ -1198,7 +1372,7 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
                               </div>
                             )}
                         </>
-                      ) : (
+                      ) : draft.kind === "PROJECT" ? (
                         <ProjectInputs
                           draft={draft.project}
                           onChange={(field, value) =>
@@ -1211,7 +1385,7 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
                             }))
                           }
                         />
-                      )}
+                      ) : null}
 
                       <div className="actions">
                         <button disabled={busy}>
@@ -1231,6 +1405,28 @@ function Workspace({ token, onboarding }: { token: string; onboarding: boolean }
                 })}
               </div>
             )}
+
+            <div className="divider-block">
+              <div className="section-head">
+                <h2>已确认知识盲区（{state.spots.length}）</h2>
+              </div>
+              {state.spots.length === 0 ? (
+                <p className="empty">暂无已确认盲区。完成模拟面试并确认复盘候选后，盲区将在此归档并在下场面试中优先考察。</p>
+              ) : (
+                <div className="candidate-list">
+                  {state.spots.map(spot => (
+                    <article className="candidate-card" key={spot.id}>
+                      <div className="candidate-head">
+                        <strong>{spot.skill_tag}</strong>
+                        <span className="meta-tag">严重度 {spot.severity}/5 · {spot.status}</span>
+                      </div>
+                      <p>预期标准：{spot.expected_standard}</p>
+                      <p>改进动作：{spot.action_item}</p>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <div className="divider-block">
               <div className="section-head">
@@ -1476,12 +1672,15 @@ type JD = { id: string; company_name: string | null; job_title: string; source_t
 type Interview = {
   id: string;
   ended_at: string | null;
+  extraction_status?: string | null;
   overall_score: number | null;
   summary: string | null;
   turns: { turn_index: number; interviewer_question: string; user_answer: string | null }[];
 };
 
-function InterviewPanel({ token, version, jds }: { token: string; version?: ResumeVersion; jds: JD[] }) {
+function InterviewPanel({ token, version, jds, onReviewReady }: {
+  token: string; version?: ResumeVersion; jds: JD[]; onReviewReady?: () => void;
+}) {
   const storage = "meridian.interview";
   const [id, setId] = useState(() => sessionStorage.getItem(storage) ?? "");
   const [session, setSession] = useState<Interview>();
@@ -1509,7 +1708,7 @@ function InterviewPanel({ token, version, jds }: { token: string; version?: Resu
     async function subscribe() {
       try {
         const current = await refreshSession();
-        if (!active || !current || current.ended_at) return;
+        if (!active || !current || (current.ended_at && current.extraction_status === "DONE")) return;
         controller = new AbortController();
         const response = await apiFetch(`/api/v1/interviews/${id}/events`, token, {
           headers: { Authorization: "Bearer " + token, Accept: "text/event-stream" },
@@ -1544,12 +1743,15 @@ function InterviewPanel({ token, version, jds }: { token: string; version?: Resu
             if (eventId) seen.add(eventId);
             if (eventType === "question" || eventType === "answered" || eventType === "closed" || eventType === "review_ready") {
               shouldRefresh = true;
-              if (eventType === "closed") closed = true;
+              if (eventType === "review_ready") {
+                closed = true;
+                onReviewReady?.();
+              }
             }
           }
           if (shouldRefresh) {
             const latest = await refreshSession();
-            if (!active || !latest || latest.ended_at || closed) return;
+            if (!active || !latest || (latest.ended_at && latest.extraction_status === "DONE") || closed) return;
           }
         }
         if (active) {
@@ -1630,15 +1832,20 @@ function InterviewPanel({ token, version, jds }: { token: string; version?: Resu
           request(`interviews/${id}/end`, token, {}))}>结束面试</button>
       </>}
       {session?.ended_at && <>
-        <p role="status">面试已结束 · {session.summary}{session.overall_score !== null && ` 得分 ${session.overall_score}。`}</p>
+        <p role="status">
+          面试已结束 · {session.summary}{session.overall_score !== null && ` 得分 ${session.overall_score}。`}
+          {session.extraction_status === "DONE"
+            ? " 复盘已完成，可在右侧核对队列确认或拒绝知识盲区。"
+            : " 正在后台异步复盘提取盲区…"}
+        </p>
         <button onClick={() => { sessionStorage.removeItem(storage); setId(""); setSession(undefined); setAnswer(""); setError(""); }}>开始新面试</button>
       </>}
     </section>
   );
 }
 
-function ResumeWorkspace({ token, projects, directions }: {
-  token: string; projects: Project[]; directions: string[];
+function ResumeWorkspace({ token, projects, directions, onReviewReady }: {
+  token: string; projects: Project[]; directions: string[]; onReviewReady?: () => void;
 }) {
   const [history, setHistory] = useState<ResumeVersion[]>([]);
   const [version, setVersion] = useState<ResumeVersion>();
@@ -1797,7 +2004,7 @@ function ResumeWorkspace({ token, projects, directions }: {
   return (
     <section className="work">
       <h2>母版简历</h2>
-      <InterviewPanel token={token} version={version} jds={jds} />
+      <InterviewPanel token={token} version={version} jds={jds} onReviewReady={onReviewReady} />
       {(directions.length > 0 || projects.some(project => project.tech_stack.length > 0)) &&
         <p>备选方向 · {directions.length ? directions.join("、") :
           [...new Set(projects.flatMap(project => project.tech_stack))].slice(0, 5).map(tech => tech + " 相关开发").join("、")}</p>}

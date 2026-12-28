@@ -8,8 +8,9 @@ from sqlalchemy import text
 from ...core.auth import Actor
 from ...core import llm_gateway, redis_bus
 from ..persona import service as persona
+from ..persona.schemas import Evidence
 from ..resume import jd_service, service as resume
-from .schemas import Session, Turn, Verdict
+from .schemas import Review, Session, Turn, TurnEvidence, Verdict
 
 
 async def get(db, actor, session_id, *, lock=False):
@@ -131,7 +132,171 @@ async def pending(db):
     return [(Actor(user_id=uid), sid) for uid, sid in rows]
 
 
-async def process(factory, actor, sid, *, redis_client=None):
+async def get_review(db, actor, session_id) -> Review:
+    session = await get(db, actor, session_id)
+    if session.ended_at is None:
+        raise HTTPException(409, "面试尚未结束，暂不可读取复盘证据")
+    turns = [
+        TurnEvidence(
+            turn_id=turn.id,
+            turn_index=turn.turn_index,
+            skill_topic=turn.skill_topic,
+            probe_depth=turn.probe_depth,
+            interviewer_question=turn.interviewer_question,
+            user_answer=turn.user_answer,
+            verdict=turn.critic_verdict,
+        )
+        for turn in session.turns
+    ]
+    return Review(session_id=session.id, summary=session.summary or "", turns=turns)
+
+
+async def pending_reviews(db):
+    rows = await db.execute(text("""
+        SELECT user_id, id FROM mock_sessions
+        WHERE ended_at IS NOT NULL
+          AND (
+              extraction_status = 'PENDING'
+              OR (extraction_status = 'PROCESSING' AND extraction_lease_until < now())
+          )
+        ORDER BY ended_at ASC
+        LIMIT 16
+    """))
+    return [(Actor(user_id=uid), sid) for uid, sid in rows]
+
+
+def _derive_blind_spot_proposals(review: Review) -> list[tuple[str, dict]]:
+    """Deterministically derive blind-spot proposals from real judged interview turns."""
+    grouped: dict[str, list[TurnEvidence]] = {}
+    for turn in review.turns:
+        if turn.verdict is None:
+            continue
+        grouped.setdefault(turn.skill_topic, []).append(turn)
+
+    proposals: list[tuple[str, dict]] = []
+    for idx, (topic, turns) in enumerate(grouped.items(), start=1):
+        intercepts = [t for t in turns if t.verdict and t.verdict.result == "INTERCEPT"]
+        skips = [t for t in turns if t.verdict and t.verdict.result == "SKIP"]
+        low_scores = [t for t in turns if t.verdict and t.verdict.score is not None and t.verdict.score < 60]
+        weak = intercepts or skips or low_scores
+        if not weak:
+            continue
+
+        if len(intercepts) >= 3:
+            severity = 5
+        elif len(intercepts) >= 2 or skips:
+            severity = 4
+        else:
+            severity = 3
+
+        max_depth = max(t.probe_depth for t in weak)
+        if max_depth >= 3:
+            category = "ARCHITECTURE"
+        elif max_depth == 2:
+            category = "TECH_DEPTH"
+        elif any(t.verdict and t.verdict.is_rote for t in weak):
+            category = "PROJECT_TRUTH"
+        else:
+            category = "TECH_DEPTH"
+
+        sample = weak[-1]
+        raw_quote = (sample.user_answer or "考生未作答").strip()
+        failure_quote = raw_quote[:500]
+        diagnosis = (sample.verdict.diagnosis if sample.verdict else "").strip()
+        expected_standard = (
+            f"针对「{topic}」需给出可验证的实现细节与边界分析（原诊断：{diagnosis}）"
+            if diagnosis
+            else f"针对「{topic}」需说明核心实现、故障处理与关键权衡"
+        )[:1000]
+        action_item = f"复盘「{topic}」相关代码与项目记录，整理 1 份含架构权衡与排障案例的口述提纲。"[:1000]
+        item_key = f"spot:{idx}:{topic[:60]}"
+        proposals.append(
+            (
+                item_key,
+                {
+                    "skill_tag": topic[:120],
+                    "category": category,
+                    "severity": severity,
+                    "failure_quote": failure_quote,
+                    "expected_standard": expected_standard,
+                    "action_item": action_item,
+                },
+            )
+        )
+    return proposals
+
+
+async def extract_review(factory, actor, sid, *, redis_client=None) -> bool:
+    """Idempotently extract blind-spot candidates from a closed interview session."""
+    async with factory.begin() as db:
+        attempt = await db.scalar(
+            text("""
+                UPDATE mock_sessions
+                SET extraction_status = 'PROCESSING',
+                    extraction_attempts = extraction_attempts + 1,
+                    extraction_lease_until = now() + interval '60 seconds'
+                WHERE user_id = :uid
+                  AND id = :sid
+                  AND ended_at IS NOT NULL
+                  AND (
+                      extraction_status = 'PENDING'
+                      OR (extraction_status = 'PROCESSING' AND extraction_lease_until < now())
+                  )
+                RETURNING extraction_attempts
+            """),
+            {"uid": actor.user_id, "sid": sid},
+        )
+    if attempt is None:
+        return False
+
+    try:
+        async with factory() as db:
+            review = await get_review(db, actor, sid)
+        proposals = _derive_blind_spot_proposals(review)
+        last_turn_index = review.turns[-1].turn_index if review.turns else 1
+
+        async with factory.begin() as db:
+            for item_key, payload in proposals:
+                await persona.propose(
+                    db,
+                    actor,
+                    Evidence(source_type="INTERVIEW_REVIEW", source_id=sid, item_key=item_key),
+                    "BLIND_SPOT",
+                    payload,
+                )
+            updated = await db.scalar(
+                text("""
+                    UPDATE mock_sessions
+                    SET extraction_status = 'DONE',
+                        extraction_lease_until = NULL
+                    WHERE user_id = :uid
+                      AND id = :sid
+                      AND extraction_attempts = :attempt
+                    RETURNING id
+                """),
+                {"uid": actor.user_id, "sid": sid, "attempt": attempt},
+            )
+        if updated is not None:
+            await redis_bus.publish_interview_event(redis_client, sid, "review_ready", last_turn_index)
+            return True
+        return False
+    except Exception:
+        async with factory.begin() as db:
+            await db.execute(
+                text("""
+                    UPDATE mock_sessions
+                    SET extraction_status = 'FAILED',
+                        extraction_lease_until = NULL
+                    WHERE user_id = :uid
+                      AND id = :sid
+                      AND extraction_attempts = :attempt
+                """),
+                {"uid": actor.user_id, "sid": sid, "attempt": attempt},
+            )
+        raise
+
+
+async def process(factory, actor, sid, *, redis_client=None, arq_pool=None):
     async with factory() as db:
         session = await get(db, actor, sid)
         turn = session.turns[-1]
@@ -187,3 +352,5 @@ async def process(factory, actor, sid, *, redis_client=None):
             published = ("closed", turn.turn_index)
     if published:
         await redis_bus.publish_interview_event(redis_client, sid, published[0], published[1])
+        if published[0] == "closed":
+            await redis_bus.enqueue_interview_review(arq_pool, actor.user_id, sid)

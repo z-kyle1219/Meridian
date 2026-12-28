@@ -56,6 +56,25 @@ async def enqueue_interview_turn(
         return False
 
 
+async def enqueue_interview_review(
+    arq_pool: ArqRedis | None, user_id: UUID, session_id: UUID
+) -> bool:
+    if arq_pool is None:
+        return False
+    job_id = f"interview-review:{session_id}"
+    try:
+        await arq_pool.enqueue_job(
+            "extract_interview_review",
+            str(user_id),
+            str(session_id),
+            _job_id=job_id,
+        )
+        return True
+    except Exception as exc:
+        logger.warning("Failed to enqueue ARQ review job %s (%s)", job_id, type(exc).__name__)
+        return False
+
+
 async def publish_interview_event(
     redis_client: Redis | None, session_id: UUID, event_type: str, turn_index: int
 ) -> bool:

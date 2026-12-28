@@ -32,7 +32,12 @@ async def lifespan(app: FastAPI):
     tasks = [asyncio.create_task(run_worker(app.state.session_factory, stop))]
     if os.getenv("MERIDIAN_EMBEDDED_WORKER", "1") != "0":
         tasks.append(asyncio.create_task(
-            run_interviews(app.state.session_factory, stop, redis_client=redis_client)
+            run_interviews(
+                app.state.session_factory,
+                stop,
+                redis_client=redis_client,
+                arq_pool=arq_pool,
+            )
         ))
     try:
         yield

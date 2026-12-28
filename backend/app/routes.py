@@ -28,6 +28,7 @@ from .modules.persona.schemas import (
     RepoAccepted,
     RepoStatus,
     ResumePreview,
+    Spot,
     WorkspaceProfile,
 )
 
@@ -200,6 +201,9 @@ async def end_interview(id: UUID, request: Request, user: User) -> interview_dto
         await redis_bus.publish_interview_event(
             getattr(request.app.state, "redis", None), id, "closed", session.turns[-1].turn_index
         )
+    await redis_bus.enqueue_interview_review(
+        getattr(request.app.state, "arq_pool", None), user.user_id, id
+    )
     return session
 
 
@@ -232,6 +236,8 @@ async def interview_events(id: UUID, request: Request, user: User):
                 signals += [("answered", turn.turn_index) for turn in session.turns if turn.answered_at]
                 if session.ended_at and session.turns:
                     signals.append(("closed", session.turns[-1].turn_index))
+                if session.extraction_status == "DONE" and session.turns:
+                    signals.append(("review_ready", session.turns[-1].turn_index))
                 for kind, index in signals:
                     if (kind, index) not in seen:
                         seen.add((kind, index))
@@ -408,3 +414,8 @@ async def candidates(db: DB, user: User) -> Queue:
 @router.post("/persona/decisions")
 async def decide(db: DB, user: User, data: Batch) -> Profile:
     return await service.decide(db, user, data)
+
+
+@router.get("/persona/spots")
+async def persona_spots(db: DB, user: User) -> list[Spot]:
+    return await service.list_spots(db, user)

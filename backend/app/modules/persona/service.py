@@ -13,9 +13,10 @@ from ...core.llm_gateway import (
     extract_profile_images,
     sanitize_extraction,
 )
-from . import repos, repository as repo, scanner
+from . import repos, repository as repo, scanner, spots as spot_repo
 from .schemas import (
     Batch,
+    BlindSpotFields,
     Candidate,
     ChatIntake,
     ChatResult,
@@ -29,6 +30,7 @@ from .schemas import (
     ProjectFields,
     Queue,
     ResumePreview,
+    Spot,
 )
 
 MAX_TEXT_PDF_BYTES = 10 * 1024 * 1024
@@ -332,11 +334,46 @@ async def intake(db, user, data: Patch) -> Intake:
 
 async def candidates(db, user) -> Queue:
     profile = await get_profile(db, user, lock=False)
-    rows = [*await repo.pending(db, user), *await repos.pending(db, user)]
+    rows = [
+        *await repo.pending(db, user),
+        *await repos.pending(db, user),
+        *await spot_repo.pending(db, user),
+    ]
     return Queue(
         revision=profile.revision,
         candidates=[Candidate.model_validate(dict(r)) for r in rows],
     )
+
+
+async def propose(db, user, evidence: Evidence, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if kind != "BLIND_SPOT":
+        raise HTTPException(422, f"不支持的提议类型: {kind}")
+    validated = BlindSpotFields.model_validate(payload).model_dump(mode="json")
+    return await spot_repo.propose(db, user, evidence, validated)
+
+
+def _row_to_spot(row: dict[str, Any]) -> Spot:
+    return Spot(
+        id=row["id"],
+        skill_tag=row["skill_tag"],
+        category=row["category"],
+        severity=row["severity"],
+        status=row["status"],
+        hit_count=row["hit_count"],
+        failure_quote=row["failure_quote"],
+        expected_standard=row["expected_standard"],
+        action_item=row["action_item"],
+        evidence=Evidence(
+            source_type=row["source_type"],
+            source_id=row["source_id"],
+            item_key=row["item_key"],
+        ),
+    )
+
+
+async def list_spots(db, user) -> list[Spot]:
+    rows = await spot_repo.confirmed(db, user, active_only=False)
+    return [_row_to_spot(row) for row in rows]
 
 
 async def decide(db, user, batch: Batch) -> Profile:
@@ -350,10 +387,12 @@ async def decide(db, user, batch: Batch) -> Profile:
         raise HTTPException(422, "候选重复")
 
     scans = [d.id for d in batch.decisions if d.kind == "REPO_SCAN"]
-    change_ids = [key for key in decisions if key not in scans]
+    spot_ids = [d.id for d in batch.decisions if d.kind == "BLIND_SPOT"]
+    change_ids = [key for key in decisions if key not in scans and key not in spot_ids]
     rows = [
         *(await repo.pending(db, user, change_ids) if change_ids else []),
         *(await repos.pending(db, user, scans) if scans else []),
+        *(await spot_repo.pending(db, user, spot_ids) if spot_ids else []),
     ]
     if len(rows) != len(decisions):
         raise HTTPException(404, "待核对记录不存在")
@@ -375,6 +414,18 @@ async def decide(db, user, batch: Batch) -> Profile:
             confirmed = decision.action == "CONFIRM"
             await repos.decide(db, user, row_id, "CONFIRMED" if confirmed else "REJECTED")
             confirmed_any |= confirmed
+            continue
+        if row_kind == "BLIND_SPOT":
+            if decision.action == "REJECT":
+                await spot_repo.decide(db, user, row_id, "REJECTED")
+                continue
+            merged_spot = payload | (decision.edited_payload or {})
+            try:
+                validated_spot = BlindSpotFields.model_validate(merged_spot).model_dump(mode="json")
+            except ValidationError:
+                raise HTTPException(422, "盲区字段格式无效，请检查严重度与文案长度") from None
+            await spot_repo.decide(db, user, row_id, "CONFIRMED", validated_spot)
+            confirmed_any = True
             continue
         if decision.action == "REJECT":
             await repo.resolve(db, user, row_id, "REJECTED", payload)
@@ -431,7 +482,22 @@ async def decide(db, user, batch: Batch) -> Profile:
             }
             for r in confirmed_repos
         ]
-        await repo.save_formal_state(db, user, merged_fields, projects_snapshot, repos_snapshot)
+        confirmed_spots = await spot_repo.confirmed(db, user, active_only=False)
+        spots_snapshot = [
+            {
+                "id": str(s["id"]),
+                "skill_tag": s["skill_tag"],
+                "category": s["category"],
+                "status": s["status"],
+                "severity": s["severity"],
+                "expected_standard": s["expected_standard"],
+                "action_item": s["action_item"],
+            }
+            for s in confirmed_spots
+        ]
+        await repo.save_formal_state(
+            db, user, merged_fields, projects_snapshot, repos_snapshot, spots_snapshot
+        )
 
     return await get_profile(db, user)
 
@@ -479,7 +545,9 @@ async def get_context(db, user, project_ids=None, skill_tags=None) -> Context:
                     skill_tags=tags,
                 )
             )
-    return Context(profile=profile, spots=[], code=code)
+    spot_rows = await spot_repo.confirmed(db, user, active_only=True, skill_tags=skill_tags)
+    active_spots = [_row_to_spot(row) for row in spot_rows]
+    return Context(profile=profile, spots=active_spots, code=code)
 
 
 async def bind_repo(db, user, project_id, source, contents=None):

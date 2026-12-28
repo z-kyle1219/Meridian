@@ -16,7 +16,9 @@ async def profile(db, user, lock=False):
                (SELECT count(*) FROM profile_changes
                 WHERE user_id=:uid AND confirmation_status='PENDING_USER') +
                (SELECT count(*) FROM project_repos WHERE user_id=:uid
-                AND scan_status='DONE' AND confirmation_status='PENDING_USER') AS pending_count
+                AND scan_status='DONE' AND confirmation_status='PENDING_USER') +
+               (SELECT count(*) FROM blind_spots WHERE user_id=:uid
+                AND confirmation_status='PENDING_USER') AS pending_count
         FROM user_profiles WHERE user_id=:uid
     """
     if lock:
@@ -171,10 +173,13 @@ async def save_formal_state(
     merged_profile: dict,
     projects_snapshot: list[dict],
     repos_snapshot: list[dict] | None = None,
+    spots_snapshot: list[dict] | None = None,
 ):
     snapshot = {"profile": merged_profile, "projects": projects_snapshot}
     if repos_snapshot is not None:
         snapshot["repos"] = repos_snapshot
+    if spots_snapshot is not None:
+        snapshot["blind_spots"] = spots_snapshot
     await db.execute(
         text("""
             UPDATE user_profiles
