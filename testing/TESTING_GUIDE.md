@@ -55,7 +55,15 @@ Meridian 新架构测试统一位于 `backend/tests/`，按核心层与业务模
 | 前端类型与生产构建（L3） | `testing/runs/latest-frontend-build.log` | `npm run build`（含 `tsc --noEmit`）退出码 `0` |
 | 真依赖端到端冒烟（L4） | `testing/runs/latest-live-smoke.log` | 连接真实 `.env` 依赖与 `meridian_test` 跑通本切片核心闭环，退出码 `0` |
 
-Windows PowerShell 下执行时统一使用仓库虚拟环境解释器 `.\.venv\Scripts\python.exe`，并通过环境变量注入 `.env.meridian.local` 中的 `meridian_test` 连接串与测试密钥（不在日志或文档中打印明文密码与 API Key）。
+Windows PowerShell 下统一通过一键门禁脚本执行并自动落盘（脚本自动加载 `.env.meridian.local`、校验 `meridian_test` 隔离并隐藏敏感信息）：
+
+```powershell
+# 常规交付（含迁移脚本变更时必传 -DowngradeTo <上一切片末尾 revision>）
+.\scripts\verify_gate.ps1 -DowngradeTo 0007_jd_preview_constraints
+
+# 提交前追加 L4 真依赖端到端冒烟
+.\scripts\verify_gate.ps1 -DowngradeTo 0007_jd_preview_constraints -WithLiveSmoke
+```
 
 ---
 
