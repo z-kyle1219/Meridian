@@ -1,9 +1,11 @@
+import asyncio
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +13,7 @@ from .core import auth
 from .modules.resume import jd_schemas as jd_dto, jd_service
 from .modules.persona import repos, scanner, service
 from .modules.resume import schemas as resume_dto, service as resume_service
+from .modules.interview import schemas as interview_dto, service as interview_service
 from .modules.persona.schemas import (
     Batch,
     ChatEnvelope,
@@ -143,6 +146,81 @@ async def patch_jd(id: UUID, db: DB, user: User, data: jd_dto.Status) -> jd_dto.
 
 
 router.include_router(jd_router)
+
+
+class InterviewRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(422, "请检查面试设置、题号和答案，答案不能为空") from exc
+
+        return route
+
+
+interview_router = APIRouter(route_class=InterviewRoute)
+
+
+@interview_router.post("/interviews", status_code=201)
+async def start_interview(db: DB, user: User, data: interview_dto.Start) -> interview_dto.Session:
+    return await interview_service.start(db, user, data)
+
+
+@interview_router.get("/interviews/{id}")
+async def get_interview(id: UUID, db: DB, user: User) -> interview_dto.Session:
+    return await interview_service.get(db, user, id)
+
+
+@interview_router.post("/interviews/{id}/answers", status_code=202)
+async def answer_interview(id: UUID, request: Request, db: DB, user: User,
+                          data: interview_dto.Answer) -> interview_dto.Session:
+    try:
+        key = UUID(request.headers.get("Idempotency-Key", ""))
+    except ValueError:
+        raise HTTPException(422, "Idempotency-Key 必须是 UUID") from None
+    return await interview_service.answer(db, user, id, data, key)
+
+
+@interview_router.post("/interviews/{id}/end")
+async def end_interview(id: UUID, db: DB, user: User) -> interview_dto.Session:
+    return await interview_service.end(db, user, id)
+
+
+@interview_router.get("/interviews/{id}/events")
+async def interview_events(id: UUID, request: Request, user: User):
+    factory = request.app.state.session_factory
+    async with factory() as db:
+        await interview_service.get(db, user, id)
+
+    async def events():
+        seen = set()
+        for _ in range(30):
+            if await request.is_disconnected():
+                return
+            async with factory() as db:
+                session = await interview_service.get(db, user, id)
+            signals = [("question", turn.turn_index) for turn in session.turns]
+            signals += [("answered", turn.turn_index) for turn in session.turns if turn.answered_at]
+            if session.ended_at:
+                signals.append(("closed", session.turns[-1].turn_index))
+            for kind, index in signals:
+                if (kind, index) not in seen:
+                    seen.add((kind, index))
+                    yield (f"id: {id}/{index}/{kind}\nevent: {kind}\n"
+                           f'data: {{"session_id":"{id}","turn_index":{index},"type":"{kind}"}}\n\n')
+            if session.ended_at:
+                return
+            yield ": heartbeat\n\n"
+            await asyncio.sleep(1)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+router.include_router(interview_router)
 
 
 @router.post("/auth/register", status_code=201)

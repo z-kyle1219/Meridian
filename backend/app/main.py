@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .core.database import create_pool, create_session_factory
 from .routes import router
 from .workers.repo_scan import run_worker
+from .workers.interview import run_interviews
 
 
 @asynccontextmanager
@@ -23,11 +24,12 @@ async def lifespan(app: FastAPI):
     app.state.session_factory = create_session_factory(engine)
     stop = asyncio.Event()
     worker = asyncio.create_task(run_worker(app.state.session_factory, stop))
+    interviews = asyncio.create_task(run_interviews(app.state.session_factory, stop))
     try:
         yield
     finally:
         stop.set()
-        await worker
+        await asyncio.gather(worker, interviews)
         await engine.dispose()
 
 

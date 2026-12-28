@@ -149,12 +149,13 @@ async function apiFetch(url: string, token: string, init?: RequestInit): Promise
   return response;
 }
 
-async function request<T>(path: string, token: string, data?: unknown): Promise<T> {
+async function request<T>(path: string, token: string, data?: unknown, answerKey?: string): Promise<T> {
   const response = await apiFetch("/api/v1/" + path, token, {
     method: data !== undefined ? "POST" : "GET",
     headers: {
       ...(data !== undefined && { "Content-Type": "application/json" }),
       ...(token && { Authorization: "Bearer " + token }),
+      ...(answerKey && { "Idempotency-Key": answerKey }),
     },
     body: data !== undefined ? JSON.stringify(data) : undefined,
   });
@@ -1472,6 +1473,111 @@ type JD = { id: string; company_name: string | null; job_title: string; source_t
   raw_text: string; parsed_requirements: { required: string[]; preferred: string[]; focus: string[] };
   application_status: string };
 
+type Interview = {
+  id: string;
+  ended_at: string | null;
+  overall_score: number | null;
+  summary: string | null;
+  turns: { turn_index: number; interviewer_question: string; user_answer: string | null }[];
+};
+
+function InterviewPanel({ token, version, jds }: { token: string; version?: ResumeVersion; jds: JD[] }) {
+  const storage = "meridian.interview";
+  const [id, setId] = useState(() => sessionStorage.getItem(storage) ?? "");
+  const [session, setSession] = useState<Interview>();
+  const [jd, setJD] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [retry, setRetry] = useState<{ turn: number; answer: string; key: string }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    let timer: number | undefined;
+    async function recover() {
+      try {
+        const current = await request<Interview>(`interviews/${id}`, token);
+        if (!active) return;
+        setSession(current);
+        if (!current.ended_at) timer = window.setTimeout(recover, 2000);
+      } catch (err) {
+        if (active) {
+          setError(String((err as Error).message) + "。可点击重新连接。");
+        }
+      }
+    }
+    void recover();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [id, token, busy]);
+
+  async function run(operation: () => Promise<Interview>) {
+    setError("");
+    setBusy(true);
+    try {
+      const current = await operation();
+      setSession(current);
+      setId(current.id);
+      sessionStorage.setItem(storage, current.id);
+    } catch (err) {
+      setError(String((err as Error).message) + "。可重试或重新连接。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const turn = session && session.turns.length ? session.turns[session.turns.length - 1] : undefined;
+  return (
+    <section>
+      <h3>模拟面试</h3>
+      {error && <p role="alert">{error}</p>}
+      {!id && <>
+        <label>面试模式<select value={jd} onChange={event => setJD(event.target.value)}>
+          <option value="">摸底面</option>
+          {jds.map(job => <option key={job.id} value={job.id}>岗位面 · {job.job_title}</option>)}
+        </select></label>
+        <button disabled={!version || busy} onClick={() => version && void run(() =>
+          request("interviews", token, {
+            session_mode: jd ? "JD_TARGETED" : "BASELINE_AUDIT",
+            resume_version_id: version.id,
+            target_jd_id: jd || null,
+          }))}>使用当前简历开场</button>
+      </>}
+      {id && !session?.ended_at && <button disabled={busy} onClick={() =>
+        void run(() => request(`interviews/${id}`, token))}>重新连接</button>}
+      {session?.turns.map(row => <div key={row.turn_index}>
+        <p>第 {row.turn_index} 题 · {row.interviewer_question}</p>
+        {row.user_answer && <p>{row.user_answer}</p>}
+      </div>)}
+      {session && !session.ended_at && turn && <>
+        {turn.user_answer ? <p role="status">正在评估答案…</p> :
+          <form onSubmit={event => {
+            event.preventDefault();
+            const value = answer.trim();
+            const key = retry && retry.turn === turn.turn_index && retry.answer === value
+              ? retry.key : crypto.randomUUID();
+            setRetry({ turn: turn.turn_index, answer: value, key });
+            void run(async () => {
+              const result = await request<Interview>(`interviews/${id}/answers`, token,
+                { turn_index: turn.turn_index, user_answer: value }, key);
+              setAnswer("");
+              return result;
+            });
+          }}>
+            <label>回答<textarea value={answer} maxLength={12000} onChange={event => setAnswer(event.target.value)} /></label>
+            <button disabled={busy || !answer.trim()}>提交答案</button>
+          </form>}
+        <button disabled={busy} onClick={() => void run(() =>
+          request(`interviews/${id}/end`, token, {}))}>结束面试</button>
+      </>}
+      {session?.ended_at && <>
+        <p role="status">面试已结束 · {session.summary}{session.overall_score !== null && ` 得分 ${session.overall_score}。`}</p>
+        <button onClick={() => { sessionStorage.removeItem(storage); setId(""); setSession(undefined); setAnswer(""); setError(""); }}>开始新面试</button>
+      </>}
+    </section>
+  );
+}
+
 function ResumeWorkspace({ token, projects, directions }: {
   token: string; projects: Project[]; directions: string[];
 }) {
@@ -1632,6 +1738,7 @@ function ResumeWorkspace({ token, projects, directions }: {
   return (
     <section className="work">
       <h2>母版简历</h2>
+      <InterviewPanel token={token} version={version} jds={jds} />
       {(directions.length > 0 || projects.some(project => project.tech_stack.length > 0)) &&
         <p>备选方向 · {directions.length ? directions.join("、") :
           [...new Set(projects.flatMap(project => project.tech_stack))].slice(0, 5).map(tech => tech + " 相关开发").join("、")}</p>}

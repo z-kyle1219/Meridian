@@ -74,6 +74,24 @@ class LLMUnavailable(RuntimeError):
     pass
 
 
+async def interview_json(instructions: str, payload: dict) -> dict:
+    client, model = _text_client()
+    try:
+        response = await client.chat.completions.create(
+            model=os.getenv("DEEPSEEK_STRONG_MODEL") or model,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            ],
+        )
+        return _parse_json_object(response.choices[0].message.content)
+    except Exception as exc:
+        raise LLMUnavailable("面试模型暂不可用") from exc
+    finally:
+        await client.close()
+
+
 def _clean_str(value: Any, max_len: int) -> str | None:
     if value is None or isinstance(value, (bool, list, dict)):
         return None
