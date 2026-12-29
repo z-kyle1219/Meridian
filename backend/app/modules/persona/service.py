@@ -27,6 +27,7 @@ from .schemas import (
     Intake,
     LogCreate,
     Memory,
+    MemoryChangeRequest,
     MemoryFields,
     Patch,
     PrepLog,
@@ -375,8 +376,39 @@ async def get_log(db, user, log_id) -> PrepLog:
     return await memory_repo.get_log(db, user, log_id)
 
 
-async def list_memories(db, user) -> list[Memory]:
-    return await memory_repo.confirmed(db, user)
+async def list_memories(db, user, query: str | None = None, limit: int = 20) -> list[Memory]:
+    if query and query.strip():
+        return await memory_repo.recall(db, user, query, limit=limit)
+    return await memory_repo.confirmed(db, user, limit=limit)
+
+
+async def recall(db, user, query: str, limit: int = 10, *, embedder=None) -> list[Memory]:
+    return await memory_repo.recall(db, user, query, limit=limit, embedder=embedder)
+
+
+async def propose_memory_change(db, user, memory_id, data: MemoryChangeRequest) -> Candidate:
+    profile = await get_profile(db, user, lock=True)
+    target = await memory_repo.get_active_memory(db, user, memory_id)
+    source = uuid4()
+    payload: dict[str, Any] = {
+        "change_type": data.change_type,
+        "target_memory_id": str(memory_id),
+        "target_content": target["content"],
+        "reason": data.reason,
+        "replacement": data.replacement.model_dump(mode="json") if data.replacement else None,
+    }
+    candidate_id = await repo.insert_candidate(
+        db,
+        user,
+        kind="MEMORY_CHANGE",
+        source_type="MEMORY_CHANGE",
+        source_id=source,
+        item_key=f"{data.change_type.lower()}:{memory_id}",
+        revision=profile.revision,
+        payload=payload,
+    )
+    row = (await repo.pending(db, user, [candidate_id]))[0]
+    return Candidate.model_validate(dict(row))
 
 
 def _row_to_spot(row: dict[str, Any]) -> Spot:
@@ -479,6 +511,14 @@ async def decide(db, user, batch: Batch) -> Profile:
 
         if decision.edited_payload:
             payload = payload | decision.edited_payload
+
+        if row_kind == "MEMORY_CHANGE":
+            if decision.edited_payload is not None:
+                raise HTTPException(422, "记忆变更候选不可直接编辑")
+            await memory_repo.apply_memory_change(db, user, row_id, payload)
+            await repo.resolve(db, user, row_id, "CONFIRMED", payload)
+            confirmed_any = True
+            continue
 
         if row_kind == "PROJECT":
             try:

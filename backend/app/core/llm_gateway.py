@@ -467,3 +467,30 @@ async def extract_memories_from_log(raw_content: str, log_type: str | None = Non
         await client.close()
     parsed = _parse_json_object(response.choices[0].message.content if response.choices else "{}")
     return sanitize_memories(parsed)
+
+
+async def embed_text(text: str) -> list[float]:
+    """Compute a 1024-dimensional cloud embedding vector (OpenAI-compatible embeddings API)."""
+    load_env()
+    key = (os.getenv("EMBEDDING_API_KEY") or "").strip()
+    model = (os.getenv("EMBEDDING_MODEL") or "").strip()
+    base_url = (os.getenv("EMBEDDING_BASE_URL") or "").strip() or None
+    if not key or not model:
+        raise LLMUnavailable("未配置云端向量化模型（EMBEDDING_API_KEY / EMBEDDING_MODEL）")
+    client = AsyncOpenAI(api_key=key, base_url=base_url, timeout=20, max_retries=0)
+    try:
+        response = await asyncio.wait_for(
+            client.embeddings.create(model=model, input=text[:4000], dimensions=1024),
+            timeout=22,
+        )
+        vec = list(response.data[0].embedding) if response.data else []
+        if len(vec) != 1024 or not all(isinstance(v, (int, float)) for v in vec):
+            raise LLMUnavailable("向量化维度不是 1024")
+        return [float(v) for v in vec]
+    except LLMUnavailable:
+        raise
+    except Exception as exc:
+        logger.warning("embed_text failed (%s): %s", type(exc).__name__, exc)
+        raise LLMUnavailable("云端向量化服务暂不可用") from exc
+    finally:
+        await client.close()

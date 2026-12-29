@@ -22,6 +22,7 @@ from .modules.persona.schemas import (
     Intake,
     LogCreate,
     Memory,
+    MemoryChangeRequest,
     Patch,
     PrepLog,
     Profile,
@@ -478,8 +479,17 @@ async def get_prep_log(id: UUID, db: DB, user: User) -> PrepLog:
 
 
 @log_router.get("/persona/memories")
-async def list_prep_memories(db: DB, user: User) -> list[Memory]:
-    return await service.list_memories(db, user)
+async def list_prep_memories(
+    db: DB, user: User, q: str | None = None, limit: int = 20
+) -> list[Memory]:
+    return await service.list_memories(db, user, query=q, limit=limit)
+
+
+@log_router.post("/persona/memories/{id}/changes", status_code=201)
+async def propose_memory_change(
+    id: UUID, db: DB, user: User, data: MemoryChangeRequest
+) -> service.Candidate:
+    return await service.propose_memory_change(db, user, id, data)
 
 
 router.include_router(log_router)

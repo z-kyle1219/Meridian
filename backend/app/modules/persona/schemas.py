@@ -107,7 +107,14 @@ class Profile(Fields):
 
 class Evidence(DTO):
     source_type: Literal[
-        "INTAKE", "CHAT", "RESUME_PDF", "MANUAL_PROJECT", "REPO_SCAN", "INTERVIEW_REVIEW", "PREP_LOG"
+        "INTAKE",
+        "CHAT",
+        "RESUME_PDF",
+        "MANUAL_PROJECT",
+        "REPO_SCAN",
+        "INTERVIEW_REVIEW",
+        "PREP_LOG",
+        "MEMORY_CHANGE",
     ]
     source_id: UUID
     item_key: str
@@ -254,6 +261,20 @@ class MemoryPatch(DTO):
         return self
 
 
+class MemoryChangeRequest(DTO):
+    change_type: Literal["RETRACT", "SUPERSEDE"]
+    reason: str | None = Field(None, min_length=1, max_length=500)
+    replacement: MemoryFields | None = None
+
+    @model_validator(mode="after")
+    def validate_replacement(self):
+        if self.change_type == "SUPERSEDE" and self.replacement is None:
+            raise ValueError("替代记忆时必须提供新记忆内容")
+        if self.change_type == "RETRACT" and self.replacement is not None:
+            raise ValueError("撤回记忆时不能提供替代内容")
+        return self
+
+
 class Memory(DTO):
     id: UUID
     memory_type: MemoryType
@@ -263,6 +284,7 @@ class Memory(DTO):
     temporal_mode: TemporalMode
     valid_from: datetime
     valid_until: datetime | None = None
+    embedding_status: str | None = None
     evidence: Evidence
     created_at: datetime
 
@@ -283,7 +305,7 @@ class Context(DTO):
 
 class Candidate(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT", "MEMORY"]
+    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT", "MEMORY", "MEMORY_CHANGE"]
     evidence: Evidence
     payload: dict
     confirmation_status: Literal["PENDING_USER"]
@@ -323,14 +345,14 @@ class ChatEnvelope(DTO):
 
 class Decision(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT", "MEMORY"]
+    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT", "MEMORY", "MEMORY_CHANGE"]
     action: Literal["CONFIRM", "REJECT"]
     edited_payload: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def validate_payload_by_kind(self):
-        if self.kind == "REPO_SCAN" and self.edited_payload is not None:
-            raise ValueError("扫描结果不可编辑")
+        if self.kind in {"REPO_SCAN", "MEMORY_CHANGE"} and self.edited_payload is not None:
+            raise ValueError("此类型候选不可直接编辑")
         if self.action == "REJECT":
             if self.edited_payload is not None:
                 raise ValueError("拒绝时不能编辑")

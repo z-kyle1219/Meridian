@@ -1,4 +1,6 @@
 import logging
+import math
+import re
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +12,13 @@ from ...core.auth import Actor
 from .schemas import Evidence, LogCreate, Memory, MemoryFields, PrepLog
 
 logger = logging.getLogger(__name__)
+MAX_EMBED_ATTEMPTS = 3
+
+
+def _format_pgvector(vec: list[float]) -> str:
+    if len(vec) != 1024 or not all(math.isfinite(float(v)) for v in vec):
+        raise llm_gateway.LLMUnavailable("向量格式无效")
+    return "[" + ",".join(f"{float(v):.6f}" for v in vec) + "]"
 
 
 def _row_to_candidate_dict(row: dict[str, Any]) -> dict[str, Any]:
@@ -45,6 +54,7 @@ def _row_to_memory(row: dict[str, Any]) -> Memory:
         temporal_mode=row["temporal_mode"],
         valid_from=row["valid_from"],
         valid_until=row["valid_until"],
+        embedding_status=row.get("embedding_status"),
         evidence=Evidence(
             source_type=row["source_type"],
             source_id=row["source_id"],
@@ -293,7 +303,10 @@ async def decide(
                     memory_type=:memory_type,
                     content=:content,
                     skill_tags=:skill_tags,
-                    temporal_mode=:temporal_mode
+                    temporal_mode=:temporal_mode,
+                    embedding_status='PENDING',
+                    embedding_attempts=0,
+                    embedding_lease_until=NULL
                 WHERE user_id=:uid AND id=:id
             """),
             {
@@ -304,6 +317,18 @@ async def decide(
                 "skill_tags": merged_payload["skill_tags"],
                 "temporal_mode": merged_payload["temporal_mode"],
             },
+        )
+    elif status == "CONFIRMED":
+        await db.execute(
+            text("""
+                UPDATE prep_memories
+                SET confirmation_status='CONFIRMED',
+                    embedding_status='PENDING',
+                    embedding_attempts=0,
+                    embedding_lease_until=NULL
+                WHERE user_id=:uid AND id=:id
+            """),
+            {"uid": user.user_id, "id": memory_id},
         )
     else:
         await db.execute(
@@ -316,10 +341,178 @@ async def decide(
         )
 
 
-async def confirmed(db, user: Actor, skill_tags=None) -> list[Memory]:
+async def pending_embeddings(db) -> list[tuple[Actor, UUID]]:
+    rows = (
+        await db.execute(
+            text("""
+                SELECT user_id, id
+                FROM prep_memories
+                WHERE confirmation_status='CONFIRMED'
+                  AND NOT is_retracted
+                  AND superseded_by IS NULL
+                  AND embedding_attempts < :max_attempts
+                  AND (
+                      embedding_status='PENDING'
+                      OR (embedding_status='PROCESSING' AND embedding_lease_until < now())
+                  )
+                ORDER BY created_at ASC
+                LIMIT 16
+            """),
+            {"max_attempts": MAX_EMBED_ATTEMPTS},
+        )
+    ).all()
+    return [(Actor(user_id=uid), mid) for uid, mid in rows]
+
+
+async def embed_memory(factory, user: Actor, memory_id: UUID, *, embedder=None) -> bool:
+    """Idempotently compute and persist 1024-d embedding for a confirmed memory."""
+    active_embedder = embedder or llm_gateway.embed_text
+    async with factory.begin() as db:
+        claimed = (
+            await db.execute(
+                text("""
+                    UPDATE prep_memories
+                    SET embedding_status='PROCESSING',
+                        embedding_attempts=embedding_attempts + 1,
+                        embedding_lease_until=now() + interval '60 seconds'
+                    WHERE user_id=:uid
+                      AND id=:id
+                      AND confirmation_status='CONFIRMED'
+                      AND NOT is_retracted
+                      AND superseded_by IS NULL
+                      AND embedding_attempts < :max_attempts
+                      AND (
+                          embedding_status='PENDING'
+                          OR (embedding_status='PROCESSING' AND embedding_lease_until < now())
+                      )
+                    RETURNING embedding_attempts, content, skill_tags
+                """),
+                {"uid": user.user_id, "id": memory_id, "max_attempts": MAX_EMBED_ATTEMPTS},
+            )
+        ).mappings().first()
+    if not claimed:
+        return False
+
+    attempt = claimed["embedding_attempts"]
+    tags = list(claimed["skill_tags"] or [])
+    embed_input = claimed["content"] + (f"\n技能标签：{'、'.join(tags)}" if tags else "")
+    try:
+        vec = await active_embedder(embed_input)
+        vec_literal = _format_pgvector(vec)
+        async with factory.begin() as db:
+            updated = await db.scalar(
+                text("""
+                    UPDATE prep_memories
+                    SET embedding=CAST(:vec AS vector(1024)),
+                        embedding_status='DONE',
+                        embedding_lease_until=NULL
+                    WHERE user_id=:uid AND id=:id AND embedding_attempts=:attempt
+                    RETURNING id
+                """),
+                {"uid": user.user_id, "id": memory_id, "attempt": attempt, "vec": vec_literal},
+            )
+        return updated is not None
+    except Exception:
+        logger.warning(
+            "Memory embedding failed (memory_id=%s, attempt=%s); tag fallback remains available",
+            memory_id,
+            attempt,
+        )
+        async with factory.begin() as db:
+            await db.execute(
+                text("""
+                    UPDATE prep_memories
+                    SET embedding_status='FAILED',
+                        embedding_lease_until=NULL
+                    WHERE user_id=:uid AND id=:id AND embedding_attempts=:attempt
+                """),
+                {"uid": user.user_id, "id": memory_id, "attempt": attempt},
+            )
+        return False
+
+
+async def get_active_memory(db, user: Actor, memory_id: UUID, *, lock: bool = False) -> dict[str, Any]:
     query = """
         SELECT id, memory_type, content, skill_tags, evidence_weight, temporal_mode,
-               valid_from, valid_until, source_type, source_id, item_key, created_at
+               valid_from, valid_until, embedding_status, source_type, source_id, item_key,
+               created_at, confirmation_status, is_retracted, superseded_by
+        FROM prep_memories
+        WHERE user_id=:uid AND id=:id
+    """
+    if lock:
+        query += " FOR UPDATE"
+    row = (await db.execute(text(query), {"uid": user.user_id, "id": memory_id})).mappings().first()
+    if not row or row["confirmation_status"] != "CONFIRMED":
+        raise HTTPException(404, "记忆记录不存在")
+    if row["is_retracted"] or row["superseded_by"] is not None:
+        raise HTTPException(409, "该记忆已撤回或已被替代")
+    return dict(row)
+
+
+async def apply_memory_change(db, user: Actor, change_id: UUID, payload: dict[str, Any]) -> None:
+    target_id = UUID(str(payload["target_memory_id"]))
+    old = await get_active_memory(db, user, target_id, lock=True)
+    change_type = payload["change_type"]
+    if change_type == "RETRACT":
+        await db.execute(
+            text("""
+                UPDATE prep_memories
+                SET is_retracted=true
+                WHERE user_id=:uid AND id=:id
+            """),
+            {"uid": user.user_id, "id": target_id},
+        )
+        return
+    if change_type == "SUPERSEDE":
+        rep = MemoryFields.model_validate(payload["replacement"])
+        new_id = await db.scalar(
+            text("""
+                INSERT INTO prep_memories(
+                    user_id, memory_type, content, skill_tags,
+                    source_type, source_id, item_key,
+                    evidence_weight, temporal_mode, valid_from, valid_until,
+                    confirmation_status, embedding_status
+                )
+                VALUES (
+                    :uid, :memory_type, :content, :skill_tags,
+                    'MEMORY_CHANGE', :source_id, :item_key,
+                    :weight, :tmode, COALESCE(:valid_from, now()), :valid_until,
+                    'CONFIRMED', 'PENDING'
+                )
+                RETURNING id
+            """),
+            {
+                "uid": user.user_id,
+                "memory_type": rep.memory_type,
+                "content": rep.content,
+                "skill_tags": rep.skill_tags,
+                "source_id": change_id,
+                "item_key": f"supersede:{target_id}",
+                "weight": rep.evidence_weight,
+                "tmode": rep.temporal_mode,
+                "valid_from": rep.valid_from,
+                "valid_until": rep.valid_until,
+            },
+        )
+        if new_id == old["id"]:
+            raise HTTPException(409, "记忆替代不能指向自身")
+        await db.execute(
+            text("""
+                UPDATE prep_memories
+                SET superseded_by=:new_id,
+                    valid_until=GREATEST(now(), valid_from + interval '1 microsecond')
+                WHERE user_id=:uid AND id=:old_id
+            """),
+            {"uid": user.user_id, "old_id": target_id, "new_id": new_id},
+        )
+        return
+    raise HTTPException(422, "不支持的记忆变更类型")
+
+
+async def confirmed(db, user: Actor, skill_tags=None, limit: int = 50) -> list[Memory]:
+    query = """
+        SELECT id, memory_type, content, skill_tags, evidence_weight, temporal_mode,
+               valid_from, valid_until, embedding_status, source_type, source_id, item_key, created_at
         FROM prep_memories
         WHERE user_id=:uid
           AND confirmation_status='CONFIRMED'
@@ -328,12 +521,79 @@ async def confirmed(db, user: Actor, skill_tags=None) -> list[Memory]:
           AND valid_from <= now()
           AND (valid_until IS NULL OR valid_until > now())
     """
-    params: dict[str, Any] = {"uid": user.user_id}
+    params: dict[str, Any] = {"uid": user.user_id, "limit": limit}
     if skill_tags:
         wanted = [str(t).strip() for t in skill_tags if str(t).strip()]
         if wanted:
             query += " AND skill_tags && CAST(:tags AS text[])"
             params["tags"] = wanted
-    query += " ORDER BY valid_from DESC, created_at DESC"
+    query += " ORDER BY valid_from DESC, created_at DESC LIMIT :limit"
     rows = (await db.execute(text(query), params)).mappings().all()
+    return [_row_to_memory(dict(r)) for r in rows]
+
+
+async def recall(
+    db, user: Actor, query: str, limit: int = 10, *, embedder=None
+) -> list[Memory]:
+    """Retrieve active confirmed memories by 1024-d cosine similarity with tag/keyword fallback."""
+    cleaned_q = (query or "").strip()
+    capped = max(1, min(int(limit), 50))
+    if not cleaned_q:
+        return await confirmed(db, user, limit=capped)
+
+    active_embedder = embedder or llm_gateway.embed_text
+    try:
+        vec = await active_embedder(cleaned_q)
+        vec_literal = _format_pgvector(vec)
+        rows = (
+            await db.execute(
+                text("""
+                    SELECT id, memory_type, content, skill_tags, evidence_weight, temporal_mode,
+                           valid_from, valid_until, embedding_status, source_type, source_id, item_key, created_at
+                    FROM prep_memories
+                    WHERE user_id=:uid
+                      AND confirmation_status='CONFIRMED'
+                      AND NOT is_retracted
+                      AND superseded_by IS NULL
+                      AND valid_from <= now()
+                      AND (valid_until IS NULL OR valid_until > now())
+                      AND embedding IS NOT NULL
+                    ORDER BY embedding <=> CAST(:qvec AS vector(1024)) ASC, valid_from DESC
+                    LIMIT :limit
+                """),
+                {"uid": user.user_id, "qvec": vec_literal, "limit": capped},
+            )
+        ).mappings().all()
+        if rows:
+            return [_row_to_memory(dict(r)) for r in rows]
+    except Exception:
+        logger.debug("Falling back to tag/keyword memory recall for query=%s", cleaned_q[:40])
+
+    tokens = [tok for tok in re.split(r"[\s,，、/]+", cleaned_q) if tok][:8]
+    patterns = [f"%{tok}%" for tok in tokens] or [f"%{cleaned_q}%"]
+    rows = (
+        await db.execute(
+            text("""
+                SELECT id, memory_type, content, skill_tags, evidence_weight, temporal_mode,
+                       valid_from, valid_until, embedding_status, source_type, source_id, item_key, created_at
+                FROM prep_memories
+                WHERE user_id=:uid
+                  AND confirmation_status='CONFIRMED'
+                  AND NOT is_retracted
+                  AND superseded_by IS NULL
+                  AND valid_from <= now()
+                  AND (valid_until IS NULL OR valid_until > now())
+                  AND (
+                      content ILIKE ANY(CAST(:patterns AS text[]))
+                      OR EXISTS (
+                          SELECT 1 FROM unnest(skill_tags) AS t
+                          WHERE t ILIKE ANY(CAST(:patterns AS text[]))
+                      )
+                  )
+                ORDER BY valid_from DESC, created_at DESC
+                LIMIT :limit
+            """),
+            {"uid": user.user_id, "patterns": patterns, "limit": capped},
+        )
+    ).mappings().all()
     return [_row_to_memory(dict(r)) for r in rows]
