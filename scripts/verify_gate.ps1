@@ -177,6 +177,46 @@ if (-not $SkipFrontend) {
         throw "Frontend build failed (exit=$($buildRes.ExitCode)). See $buildLogPath"
     }
     Write-Host "[PASS] Frontend build logged to testing/runs/latest-frontend-build.log"
+
+    # 7b. Frontend static architecture & design-token guardrails
+    Write-Host "[RUN] Frontend static architecture guardrails..."
+    $guardScript = @"
+from pathlib import Path
+import re, sys
+
+src = Path('frontend/src')
+errors = []
+hex_re = re.compile(r'#[0-9a-fA-F]{3,8}\b')
+raw_fetch_re = re.compile(r'(?<!api)\bfetch\s*\(')
+emoji_icons = ['\U0001f512', '\U0001f513', '\u270e', '\u2715', '\u270f', '\U0001f5d1']
+
+for path in src.rglob('*'):
+    if not path.is_file() or path.suffix not in {'.ts', '.tsx', '.css'}:
+        continue
+    rel = path.relative_to(src).as_posix()
+    text = path.read_text(encoding='utf-8')
+    if rel != 'styles/tokens.css' and hex_re.search(text):
+        errors.append(f'{rel}: hardcoded hex color outside styles/tokens.css')
+    if path.suffix in {'.ts', '.tsx'} and not rel.startswith('api/') and raw_fetch_re.search(text):
+        errors.append(f'{rel}: raw fetch() call outside src/api/')
+    if path.suffix == '.tsx':
+        for ch in emoji_icons:
+            if ch in text:
+                errors.append(f'{rel}: emoji/dingbat icon {repr(ch)} found (use SVG from components/ui/Icons.tsx)')
+
+if errors:
+    print('\n'.join(errors))
+    sys.exit(1)
+print('OK: frontend static guardrails passed (0 violations)')
+"@
+    $guardRes = Invoke-NativeCapture $pythonExe @("-c", $guardScript)
+    $guardLines = @("", "# Frontend static guardrails (exit=$($guardRes.ExitCode))") + $guardRes.Output
+    Add-Content -Path $buildLogPath -Value $guardLines -Encoding UTF8
+    if ($guardRes.ExitCode -ne 0) {
+        $guardRes.Output | Write-Host
+        throw "Frontend static architecture guardrails failed. See $buildLogPath"
+    }
+    Write-Host "[PASS] Frontend static architecture guardrails passed"
 }
 
 # 8. Optional L4 live smoke test

@@ -8,7 +8,7 @@
 
 1. **禁止绕过 HTTP 路由交差**：切片级契约测试（L2）必须通过 FastAPI `TestClient`（或异步 `httpx.AsyncClient`）走完整鉴权、路由校验、Service、Repository 到 `meridian_test` 数据库，严禁仅直接调用 Python `service.*` 函数代替接口测试。
 2. **外部模型与解析器必测脏输入**：凡调用 `llm_gateway`、文件解析或外部 CLI 的能力，除正常固定响应外，必须包含至少 1 条畸形输入测试（如无 `https://` 链接、`"无"/"暂无"/"null"` 占位词、字符串与数组混返、全空提取 `{}`、超限文件），断言返回预期状态码或清洗结果，绝不出现未捕获的 `500`。
-3. **前端联合类型穷举与生产构建门禁**：凡新增或修改 DTO 字段、多态类型（如 `Candidate.kind`），前端 TypeScript 必须定义对应的可辨识联合类型并按 `kind` 分支处理渲染、编辑与提交，严禁把 `kind` 硬编码为单一字面量；每次改动必须通过 `npm run build`（`tsc --noEmit && vite build`）。
+3. **前端联合类型穷举、静态红线与真屏自检门禁**：凡新增或修改 DTO 字段、多态类型（如 `Candidate.kind`），前端 TypeScript 必须定义对应的可辨识联合类型并按 `kind` 分支处理渲染、编辑与提交，严禁把 `kind` 硬编码为单一字面量；每次前端改动必须通过 `npm run build`（`tsc --noEmit && vite build`）及 `verify_gate.ps1` 静态架构扫描（禁裸 `fetch`、禁硬编码色值、禁 emoji 图标）；凡涉及页面布局或样式改动，交付前必须经内置浏览器实屏巡检截屏自查（零控制台报错、无视觉噪音与满屏空态）。
 4. **先落盘真实运行证据，再更新状态快照**：任何测试未在本地生成对应的 `testing/runs/latest-*.log` 原始输出前，禁止在 [TEST_STATUS.md](TEST_STATUS.md) 中标记为通过；涉及外部依赖（真实 `.env` 模型、Git、Typst、Redis/SSE）的切片在提交前必须至少跑通 1 次 L4 真依赖冒烟。
 
 ---

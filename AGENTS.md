@@ -30,7 +30,7 @@
 
 ## 4. 交付硬阻断（未满足严禁汇报完成）
 
-1. **一键门禁必跑**：非纯文档变更交付前，必须执行 `.\scripts\verify_gate.ps1`（涉及迁移脚本必传 `-DowngradeTo <上一切片末尾 revision>`；涉及外部真依赖提交前加 `-WithLiveSmoke`）且退出码为 `0`，确保 `testing/runs/latest-*.log` 为本次新落盘结果，并覆盖更新 [testing/TEST_STATUS.md](testing/TEST_STATUS.md)。
+1. **一键门禁必跑**：非纯文档变更交付前，必须执行 `.\scripts\verify_gate.ps1`（涉及迁移脚本必传 `-DowngradeTo <上一切片末尾 revision>`；涉及外部真依赖提交前加 `-WithLiveSmoke`）且退出码为 `0`，确保 `testing/runs/latest-*.log` 为本次新落盘结果，并覆盖更新 [testing/TEST_STATUS.md](testing/TEST_STATUS.md)。涉及前端 UI/布局变更时，交付前须额外完成真实浏览器逐屏截屏自查。
 2. **严禁假测试凑数**：切片交付必须包含经 FastAPI HTTP 路由落库 `meridian_test` 的 L2 契约用例及至少 1 条脏输入/边界用例，严禁仅以纯函数或 Schema 单测交差。
 3. **受阻即停**：若因数据库、`.env`、网络或沙盒限制无法跑通 L2/L4，必须立即停止并报告阻塞原因，严禁降级为 mock 或纯单测后宣布完成。
 4. **5 项交卷格式（缺项视为未完成）**：最终回复必须逐条附真实证据（细则见 [testing/TESTING_GUIDE.md](testing/TESTING_GUIDE.md) §5）：① 带数据回退 ② 新路由与前端载荷 ③ 派生值联动 ④ 恶意/边界输入用例函数名 ⑤ 小白视角核对。
