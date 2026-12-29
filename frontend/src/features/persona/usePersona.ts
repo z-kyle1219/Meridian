@@ -44,7 +44,9 @@ export function usePersona(token: string) {
     setCandidateDrafts(prev => {
       const next: Record<string, CandidateDraft> = {};
       for (const item of data.queue.candidates) {
-        if (item.kind !== "REPO_SCAN") next[item.id] = prev[item.id] ?? candidateToDraft(item);
+        if (item.kind !== "REPO_SCAN" && item.kind !== "MEMORY_CHANGE") {
+          next[item.id] = prev[item.id] ?? candidateToDraft(item);
+        }
       }
       return next;
     });
@@ -218,9 +220,10 @@ export function usePersona(token: string) {
               id: item.id,
               kind: item.kind,
               action: "CONFIRM",
-              ...(item.kind !== "REPO_SCAN" && {
-                edited_payload: buildEditedPayload(item, candidateDrafts),
-              }),
+              ...(item.kind !== "REPO_SCAN" &&
+                item.kind !== "MEMORY_CHANGE" && {
+                  edited_payload: buildEditedPayload(item, candidateDrafts),
+                }),
             };
       await personaApi.submitDecisions(token, state.queue.revision, [decision]);
       setMessage(
@@ -232,9 +235,11 @@ export function usePersona(token: string) {
               ? "知识盲区已确认入库，下场面试将优先考察"
               : item.kind === "MEMORY"
                 ? "长期记忆已确认入库，可在「成长画像与记忆」查看"
-                : item.kind === "PROJECT"
-                  ? "项目卡片已确认写入正式档案"
-                  : "基础档案已确认更新"
+                : item.kind === "MEMORY_CHANGE"
+                  ? "长期记忆变更已确认生效"
+                  : item.kind === "PROJECT"
+                    ? "项目卡片已确认写入正式档案"
+                    : "基础档案已确认更新"
       );
       await refresh();
     });
@@ -251,9 +256,10 @@ export function usePersona(token: string) {
         id: item.id,
         kind: item.kind,
         action: "CONFIRM",
-        ...(item.kind !== "REPO_SCAN" && {
-          edited_payload: buildEditedPayload(item, candidateDrafts),
-        }),
+        ...(item.kind !== "REPO_SCAN" &&
+          item.kind !== "MEMORY_CHANGE" && {
+            edited_payload: buildEditedPayload(item, candidateDrafts),
+          }),
       }));
       await personaApi.submitDecisions(token, state.queue.revision, decisions);
       setMessage(`已一次性确认 ${decisions.length} 项更新并同步正式画像。`);
@@ -262,7 +268,7 @@ export function usePersona(token: string) {
   }
 
   async function resubmitStaleCandidate(
-    item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" }>
+    item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" | "MEMORY_CHANGE" }>
   ) {
     if (!state) return;
     await runAction(async () => {

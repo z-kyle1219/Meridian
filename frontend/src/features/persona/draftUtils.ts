@@ -94,7 +94,9 @@ export function draftToProjectFields(draft: ProjectDraft): ProjectFields {
   };
 }
 
-export function candidateToDraft(item: Exclude<Candidate, { kind: "REPO_SCAN" }>): CandidateDraft {
+export function candidateToDraft(
+  item: Exclude<Candidate, { kind: "REPO_SCAN" | "MEMORY_CHANGE" }>
+): CandidateDraft {
   if (item.kind === "PROJECT") {
     return { kind: "PROJECT", project: projectToDraft(item.payload) };
   }
@@ -131,7 +133,7 @@ export function buildEditedPayload(
   item: Candidate,
   drafts: Record<string, CandidateDraft>
 ): ProfileFields | ProjectFields | Partial<BlindSpotPayload> | Partial<MemoryPayload> | undefined {
-  if (item.kind === "REPO_SCAN") return undefined;
+  if (item.kind === "REPO_SCAN" || item.kind === "MEMORY_CHANGE") return undefined;
   const draft = drafts[item.id] ?? candidateToDraft(item);
   if (draft.kind === "MEMORY") {
     const content = draft.memory.content.trim();

@@ -146,7 +146,7 @@ function AuthenticatedWorkspace({
           busy={persona.busy}
           onDecideSingle={(item, action) =>
             void persona.decideSingle(item, action).then(() => {
-              if (item.kind === "MEMORY") void growth.refresh();
+              if (item.kind === "MEMORY" || item.kind === "MEMORY_CHANGE") void growth.refresh();
             })
           }
           onConfirmAllFresh={() =>

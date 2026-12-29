@@ -18,7 +18,8 @@ export type SourceType =
   | "MANUAL_PROJECT"
   | "REPO_SCAN"
   | "INTERVIEW_REVIEW"
-  | "PREP_LOG";
+  | "PREP_LOG"
+  | "MEMORY_CHANGE";
 
 export const sourceLabels: Record<SourceType, string> = {
   REPO_SCAN: "仓库静态扫描",
@@ -28,6 +29,7 @@ export const sourceLabels: Record<SourceType, string> = {
   INTAKE: "来自手填资料",
   MANUAL_PROJECT: "来自手动项目",
   PREP_LOG: "来自微日记抽取",
+  MEMORY_CHANGE: "长期记忆变更",
 };
 
 export type LogType = "DAILY_PREP" | "REAL_INTERVIEW" | "CODE_UPDATE" | "REFLECTION";
@@ -75,6 +77,14 @@ export type MemoryPayload = {
   valid_until?: string | null;
 };
 
+export type MemoryChangePayload = {
+  change_type: "RETRACT" | "SUPERSEDE";
+  target_memory_id: string;
+  target_content: string;
+  reason?: string | null;
+  replacement?: MemoryPayload | null;
+};
+
 export type Memory = {
   id: string;
   memory_type: MemoryType;
@@ -84,6 +94,7 @@ export type Memory = {
   temporal_mode: "POINT" | "INTERVAL" | "ONGOING";
   valid_from: string;
   valid_until: string | null;
+  embedding_status?: string | null;
   evidence: Evidence;
   created_at: string;
 };
@@ -209,6 +220,14 @@ export type Candidate =
       payload: MemoryPayload;
       confirmation_status: "PENDING_USER";
       base_revision: null;
+    }
+  | {
+      id: string;
+      kind: "MEMORY_CHANGE";
+      evidence: Evidence;
+      payload: MemoryChangePayload;
+      confirmation_status: "PENDING_USER";
+      base_revision: number;
     };
 
 export type Queue = {

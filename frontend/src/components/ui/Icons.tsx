@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Sparkles,
   Square,
@@ -40,4 +41,5 @@ export const IconSend = (p: IconProps) => <Send {...baseProps} size={16} {...p} 
 export const IconPlus = (p: IconProps) => <Plus {...baseProps} size={16} {...p} />;
 export const IconStop = (p: IconProps) => <Square {...baseProps} size={14} {...p} />;
 export const IconRefresh = (p: IconProps) => <RefreshCw {...baseProps} size={16} {...p} />;
+export const IconSearch = (p: IconProps) => <Search {...baseProps} size={16} {...p} />;
 export const IconLogOut = (p: IconProps) => <LogOut {...baseProps} size={16} {...p} />;

@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import * as personaApi from "../../api/persona";
-import type { LogType, Memory, PrepLog } from "../../types/persona";
+import type { LogType, Memory, MemoryType, PrepLog } from "../../types/persona";
 
-export function useGrowth(token: string, onExtracted?: () => void) {
+export function useGrowth(token: string, onQueueChanged?: () => void) {
   const [logs, setLogs] = useState<PrepLog[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const refresh = useCallback(async () => {
-    const [logRows, memRows] = await Promise.all([
-      personaApi.listPrepLogs(token),
-      personaApi.listMemories(token),
-    ]);
-    setLogs(logRows);
-    setMemories(memRows);
-  }, [token]);
+  const refresh = useCallback(
+    async (searchOverride?: string) => {
+      const q = searchOverride !== undefined ? searchOverride : query;
+      const [logRows, memRows] = await Promise.all([
+        personaApi.listPrepLogs(token),
+        personaApi.listMemories(token, q),
+      ]);
+      setLogs(logRows);
+      setMemories(memRows);
+    },
+    [token, query]
+  );
 
   useEffect(() => {
     refresh().catch(err => setError(err instanceof Error ? err.message : String(err)));
@@ -35,15 +40,13 @@ export function useGrowth(token: string, onExtracted?: () => void) {
         const stillPending = nextLogs.some(
           l => l.extraction_status === "PENDING" || l.extraction_status === "PROCESSING"
         );
-        if (!stillPending) {
-          onExtracted?.();
-        }
+        if (!stillPending) onQueueChanged?.();
       } catch {
         // ignore transient polling errors
       }
     }, 1500);
     return () => window.clearInterval(timer);
-  }, [hasPendingLogs, token, onExtracted]);
+  }, [hasPendingLogs, token, onQueueChanged]);
 
   async function addLog(input: {
     rawContent: string;
@@ -80,5 +83,80 @@ export function useGrowth(token: string, onExtracted?: () => void) {
     }
   }
 
-  return { logs, memories, busy, error, notice, refresh, addLog };
+  async function searchMemories(nextQuery: string) {
+    setQuery(nextQuery);
+    setError("");
+    try {
+      const rows = await personaApi.listMemories(token, nextQuery);
+      setMemories(rows);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function requestRetract(memoryId: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await personaApi.proposeMemoryChange(token, memoryId, { change_type: "RETRACT" });
+      onQueueChanged?.();
+      setNotice("已提交撤回申请，请在右上角「待核对」抽屉确认生效。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestSupersede(
+    memoryId: string,
+    input: { memoryType: MemoryType; content: string; skillTags: string; reason?: string }
+  ) {
+    const content = input.content.trim();
+    if (!content) {
+      setError("新记忆内容不能为空");
+      return false;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await personaApi.proposeMemoryChange(token, memoryId, {
+        change_type: "SUPERSEDE",
+        reason: input.reason,
+        replacement: {
+          memory_type: input.memoryType,
+          content,
+          skill_tags: input.skillTags
+            .split(/[,，、\n]/)
+            .map(v => v.trim())
+            .filter(Boolean)
+            .slice(0, 10),
+        },
+      });
+      onQueueChanged?.();
+      setNotice("已提交记忆更新申请，请在右上角「待核对」抽屉确认替代。");
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return {
+    logs,
+    memories,
+    query,
+    busy,
+    error,
+    notice,
+    refresh,
+    addLog,
+    searchMemories,
+    requestRetract,
+    requestSupersede,
+  };
 }

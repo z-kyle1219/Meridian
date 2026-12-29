@@ -42,7 +42,9 @@ export function ReviewDrawer({
   busy: boolean;
   onDecideSingle: (item: Candidate, action: "CONFIRM" | "REJECT") => void;
   onConfirmAllFresh: () => void;
-  onResubmitStale: (item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" }>) => void;
+  onResubmitStale: (
+    item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" | "MEMORY_CHANGE" }>
+  ) => void;
 }) {
   const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
   if (!open) return null;
@@ -355,6 +357,58 @@ export function ReviewDrawer({
                       </button>
                     </footer>
                   </form>
+                );
+              }
+
+              if (item.kind === "MEMORY_CHANGE") {
+                const isSupersede = item.payload.change_type === "SUPERSEDE";
+                return (
+                  <article className="candidate-tile" key={item.id}>
+                    <div className="card-head">
+                      <span className={`pill ${isSupersede ? "is-mint" : "is-rose"}`}>
+                        {isSupersede ? "替代旧记忆" : "撤回记忆"}
+                      </span>
+                      <span className="mono" style={{ fontSize: 12, color: "var(--text-subink)" }}>
+                        {sourceLabels.MEMORY_CHANGE}
+                      </span>
+                    </div>
+                    <div className="form-stack" style={{ gap: 8 }}>
+                      <div className="rounded-lg bg-mist px-3 py-2 text-xs text-subink">
+                        <span className="font-semibold">原记忆：</span>
+                        <span className={isSupersede ? "line-through" : ""}>
+                          {item.payload.target_content}
+                        </span>
+                      </div>
+                      {isSupersede && item.payload.replacement && (
+                        <div className="rounded-lg bg-sage px-3 py-2 text-xs text-ink">
+                          <span className="font-semibold text-mint-ink">更新为：</span>
+                          <span>{item.payload.replacement.content}</span>
+                        </div>
+                      )}
+                      {item.payload.reason && (
+                        <p style={{ fontSize: 12 }}>原因：{item.payload.reason}</p>
+                      )}
+                    </div>
+                    <footer className="candidate-footer">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busy}
+                        onClick={() => onDecideSingle(item, "REJECT")}
+                      >
+                        拒绝
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy}
+                        onClick={() => onDecideSingle(item, "CONFIRM")}
+                      >
+                        <IconCheck size={14} className="icon-mint" />
+                        <span>{isSupersede ? "确认替代" : "确认撤回"}</span>
+                      </button>
+                    </footer>
+                  </article>
                 );
               }
 

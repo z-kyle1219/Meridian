@@ -126,6 +126,30 @@ export async function listPrepLogs(token: string) {
   return request<PrepLog[]>("persona/logs", token);
 }
 
-export async function listMemories(token: string) {
-  return request<Memory[]>("persona/memories", token);
+export async function listMemories(token: string, query?: string) {
+  const cleaned = (query ?? "").trim();
+  const path = cleaned
+    ? `persona/memories?q=${encodeURIComponent(cleaned)}`
+    : "persona/memories";
+  return request<Memory[]>(path, token);
+}
+
+export async function proposeMemoryChange(
+  token: string,
+  memoryId: string,
+  payload: {
+    change_type: "RETRACT" | "SUPERSEDE";
+    reason?: string;
+    replacement?: {
+      memory_type: MemoryPayload["memory_type"];
+      content: string;
+      skill_tags: string[];
+    };
+  }
+) {
+  return request<Candidate>(`persona/memories/${memoryId}/changes`, token, {
+    change_type: payload.change_type,
+    ...(payload.reason?.trim() ? { reason: payload.reason.trim() } : {}),
+    ...(payload.replacement ? { replacement: payload.replacement } : {}),
+  });
 }
