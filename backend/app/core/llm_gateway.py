@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import os
 import re
 from typing import Any
@@ -13,6 +14,8 @@ from openai import AsyncOpenAI
 from pydantic import HttpUrl, TypeAdapter
 
 from .config import load_env
+
+logger = logging.getLogger(__name__)
 
 _FENCE_RE = re.compile(r"^```[a-zA-Z0-9_-]*\s*|\s*```$")
 _SPLIT_LIST_RE = re.compile(r"[\n,，、;；]+")
@@ -77,16 +80,23 @@ class LLMUnavailable(RuntimeError):
 async def interview_json(instructions: str, payload: dict) -> dict:
     client, model = _text_client()
     try:
-        response = await client.chat.completions.create(
-            model=os.getenv("DEEPSEEK_STRONG_MODEL") or model,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": instructions},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-            ],
+        response = await asyncio.wait_for(
+            client.chat.completions.create(
+                model=os.getenv("DEEPSEEK_STRONG_MODEL") or model,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                ],
+            ),
+            timeout=30,
         )
-        return _parse_json_object(response.choices[0].message.content)
+        content = response.choices[0].message.content if response.choices else "{}"
+        return _parse_json_object(content)
+    except LLMUnavailable:
+        raise
     except Exception as exc:
+        logger.warning("interview_json failed (%s): %s", type(exc).__name__, exc)
         raise LLMUnavailable("面试模型暂不可用") from exc
     finally:
         await client.close()

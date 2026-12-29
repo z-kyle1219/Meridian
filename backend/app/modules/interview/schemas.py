@@ -39,6 +39,8 @@ class Turn(DTO):
     user_answer: str | None = None
     critic_verdict: Verdict | None = None
     answered_at: datetime | None = None
+    eval_attempts: int = 0
+    eval_error: str | None = None
 
 
 class Session(DTO):

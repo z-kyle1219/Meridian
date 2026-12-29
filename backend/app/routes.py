@@ -193,6 +193,21 @@ async def answer_interview(id: UUID, request: Request, user: User,
     return session
 
 
+@interview_router.post("/interviews/{id}/retry", status_code=202)
+async def retry_interview_turn(id: UUID, request: Request, user: User) -> interview_dto.Session:
+    async with request.app.state.session_factory.begin() as db:
+        session = await interview_service.retry_turn(db, user, id)
+    if session.turns:
+        turn_index = session.turns[-1].turn_index
+        await redis_bus.enqueue_interview_turn(
+            getattr(request.app.state, "arq_pool", None), user.user_id, id, turn_index
+        )
+        await redis_bus.publish_interview_event(
+            getattr(request.app.state, "redis", None), id, "answered", turn_index
+        )
+    return session
+
+
 @interview_router.post("/interviews/{id}/end")
 async def end_interview(id: UUID, request: Request, user: User) -> interview_dto.Session:
     async with request.app.state.session_factory.begin() as db:
@@ -234,6 +249,13 @@ async def interview_events(id: UUID, request: Request, user: User):
                     session = await interview_service.get(db, user, id)
                 signals = [("question", turn.turn_index) for turn in session.turns]
                 signals += [("answered", turn.turn_index) for turn in session.turns if turn.answered_at]
+                signals += [
+                    ("eval_failed", turn.turn_index)
+                    for turn in session.turns
+                    if turn.answered_at
+                    and turn.critic_verdict is None
+                    and turn.eval_attempts >= interview_service.MAX_EVAL_ATTEMPTS
+                ]
                 if session.ended_at and session.turns:
                     signals.append(("closed", session.turns[-1].turn_index))
                 if session.extraction_status == "DONE" and session.turns:

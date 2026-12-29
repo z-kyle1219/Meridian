@@ -50,9 +50,12 @@ async def requeue_pending_interviews(ctx: dict) -> int:
         rows = (await db.execute(text("""
             SELECT s.user_id, s.id, t.turn_index
             FROM mock_sessions s JOIN interview_turns t ON t.session_id=s.id
-            WHERE s.ended_at IS NULL AND t.answered_at IS NOT NULL AND t.critic_verdict IS NULL
+            WHERE s.ended_at IS NULL
+              AND t.answered_at IS NOT NULL
+              AND t.critic_verdict IS NULL
+              AND t.eval_attempts < :max_attempts
             ORDER BY t.answered_at LIMIT 16
-        """))).all()
+        """), {"max_attempts": service.MAX_EVAL_ATTEMPTS})).all()
         reviews = await service.pending_reviews(db)
     count = 0
     for uid, sid, turn_index in rows:
@@ -110,16 +113,16 @@ async def run_interviews(factory, stop, redis_client=None, arq_pool=None):
                         factory, actor, sid, redis_client=redis_client, arq_pool=arq_pool
                     )
                 except Exception:
-                    logger.warning("Interview evaluation retry pending for %s", sid)
+                    logger.warning("Interview evaluation attempt failed for %s", sid, exc_info=True)
             for actor, sid in reviews:
                 if stop.is_set():
                     return
                 try:
                     await service.extract_review(factory, actor, sid, redis_client=redis_client)
                 except Exception:
-                    logger.warning("Interview review extraction retry pending for %s", sid)
-        except Exception as exc:
-            logger.warning("Interview worker poll failed (%s)", type(exc).__name__)
+                    logger.warning("Interview review extraction failed for %s", sid, exc_info=True)
+        except Exception:
+            logger.exception("Interview worker poll failed")
         try:
             await asyncio.wait_for(stop.wait(), timeout=0.3 if (pending or reviews) else 1.5)
         except TimeoutError:

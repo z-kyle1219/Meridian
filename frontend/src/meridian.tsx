@@ -1669,13 +1669,29 @@ type JD = { id: string; company_name: string | null; job_title: string; source_t
   raw_text: string; parsed_requirements: { required: string[]; preferred: string[]; focus: string[] };
   application_status: string };
 
+type InterviewVerdict = {
+  result: "PASS" | "INTERCEPT" | "SKIP";
+  is_rote: boolean;
+  diagnosis: string;
+  score: number | null;
+};
+
 type Interview = {
   id: string;
   ended_at: string | null;
   extraction_status?: string | null;
   overall_score: number | null;
   summary: string | null;
-  turns: { turn_index: number; interviewer_question: string; user_answer: string | null }[];
+  turns: {
+    turn_index: number;
+    skill_topic: string;
+    probe_depth: number;
+    interviewer_question: string;
+    user_answer: string | null;
+    critic_verdict?: InterviewVerdict | null;
+    eval_attempts?: number;
+    eval_error?: string | null;
+  }[];
 };
 
 function InterviewPanel({ token, version, jds, onReviewReady }: {
@@ -1741,7 +1757,13 @@ function InterviewPanel({ token, version, jds, onReviewReady }: {
             }
             if (eventId && seen.has(eventId)) continue;
             if (eventId) seen.add(eventId);
-            if (eventType === "question" || eventType === "answered" || eventType === "closed" || eventType === "review_ready") {
+            if (
+              eventType === "question" ||
+              eventType === "answered" ||
+              eventType === "eval_failed" ||
+              eventType === "closed" ||
+              eventType === "review_ready"
+            ) {
               shouldRefresh = true;
               if (eventType === "review_ready") {
                 closed = true;
@@ -1807,11 +1829,27 @@ function InterviewPanel({ token, version, jds, onReviewReady }: {
       {id && !session?.ended_at && <button disabled={busy} onClick={() =>
         void run(() => request(`interviews/${id}`, token))}>重新连接</button>}
       {session?.turns.map(row => <div key={row.turn_index}>
-        <p>第 {row.turn_index} 题 · {row.interviewer_question}</p>
-        {row.user_answer && <p>{row.user_answer}</p>}
+        <p>第 {row.turn_index} 题（{row.skill_topic} · 深度 {row.probe_depth}/3）· {row.interviewer_question}</p>
+        {row.user_answer && <p>你的回答：{row.user_answer}</p>}
+        {row.critic_verdict && (
+          <p className="hint">
+            考官反馈（{row.critic_verdict.result === "PASS" ? "通过" : row.critic_verdict.result === "SKIP" ? "跳过" : "需追问"}
+            {row.critic_verdict.score !== null ? ` · ${row.critic_verdict.score} 分` : ""}）：{row.critic_verdict.diagnosis}
+          </p>
+        )}
       </div>)}
       {session && !session.ended_at && turn && <>
-        {turn.user_answer ? <p role="status">正在评估答案…</p> :
+        {turn.user_answer ? (
+          turn.eval_error && (turn.eval_attempts ?? 0) >= 3 ? (
+            <div role="alert">
+              <p>评估失败：{turn.eval_error}</p>
+              <button disabled={busy} onClick={() => void run(() =>
+                request(`interviews/${id}/retry`, token, {}))}>重试评估</button>
+            </div>
+          ) : (
+            <p role="status">正在评估答案…</p>
+          )
+        ) :
           <form onSubmit={event => {
             event.preventDefault();
             const value = answer.trim();

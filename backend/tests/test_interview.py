@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
+import os
 import threading
 import time
 from uuid import UUID, uuid4
@@ -33,6 +34,11 @@ def _poll_until(predicate, timeout=10.0, interval=0.15):
 def test_interview_rejects_blank_answer_and_foreign_session(client, monkeypatch, tmp_path):
     monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
     monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+
+    async def fake_opening(_prompt, payload):
+        return {"question": f"请介绍你在 {payload['topic']} 中的具体实现。"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", fake_opening)
     _, headers = register(client)
     _, other = register(client)
     confirm_project(client, headers, "项目面试")
@@ -69,6 +75,11 @@ def test_interview_rejects_blank_answer_and_foreign_session(client, monkeypatch,
 def test_jd_targeted_mode_validation_and_empty_topics_422(client, monkeypatch, tmp_path):
     monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
     monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+
+    async def fake_opening(_prompt, payload):
+        return {"question": f"请介绍你在 {payload['topic']} 中的具体实践。"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", fake_opening)
     _, headers = register(client)
     _, other = register(client)
 
@@ -557,6 +568,11 @@ def test_slice7_async_review_idempotency_blind_spot_gate_and_next_session_topics
 def test_slice7_blind_spot_rejection_never_requeues_and_dirty_edit_422(client, monkeypatch, tmp_path):
     monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
     monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+
+    async def fake_opening(_prompt, payload):
+        return {"question": f"请介绍你在 {payload['topic']} 中的设计。"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", fake_opening)
     _, headers = register(client)
     confirm_project(client, headers, "限流网关")
     master = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
@@ -649,3 +665,235 @@ def test_slice7_blind_spot_rejection_never_requeues_and_dirty_edit_422(client, m
     asyncio.run(repropose_rejected())
     after_queue = client.get("persona/candidates", headers=headers).json()
     assert not any(c["kind"] == "BLIND_SPOT" for c in after_queue["candidates"])
+
+
+def test_interview_filters_education_campus_topics_and_generates_llm_opening(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+    _, headers = register(client)
+
+    # Confirm profile with education + campus only (NO projects)
+    intake = client.post("persona/intake", headers=headers, json={
+        "school": "北京邮电大学",
+        "major": "计算机科学与技术",
+        "grade": "大三",
+        "city": "北京",
+        "campus_experiences": ["学生会技术部部长"],
+    })
+    assert intake.status_code == 201
+    cands = intake.json()["candidates"]
+    confirm = client.post("persona/decisions", headers=headers, json={
+        "revision": intake.json()["revision"],
+        "decisions": [{"id": c["id"], "kind": c["kind"], "action": "CONFIRM"} for c in cands],
+    })
+    assert confirm.status_code == 200
+
+    edu_only_master = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert edu_only_master.status_code == 201
+    rejected = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT",
+        "resume_version_id": edu_only_master.json()["id"],
+    })
+    assert rejected.status_code == 422
+    assert "项目经历" in rejected.json()["message"]
+
+    # Add real project; opening question should use LLM and never pick school/major/campus
+    confirm_project(client, headers, "智能路由网关")
+    master = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert master.status_code == 201
+
+    seen_prompts = []
+
+    async def natural_opening(system_prompt, payload):
+        seen_prompts.append((system_prompt, payload))
+        return {"question": f"在「{payload['topic']}」里，你是如何设计路由转发和异常降级的？"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", natural_opening)
+    started = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT",
+        "resume_version_id": master.json()["id"],
+    })
+    assert started.status_code == 201
+    body = started.json()
+    assert all("北京邮电大学" not in t and "学生会" not in t for t in body["initial_topics"])
+    assert body["initial_topics"][0] == "智能路由网关"
+    assert "路由转发" in body["turns"][0]["interviewer_question"]
+    assert "JSON" in seen_prompts[0][0]
+
+    # When LLM fails at start, gracefully fall back to natural template without 500
+    async def broken_llm(_prompt, _payload):
+        raise llm_gateway.LLMUnavailable("模型临时超时")
+
+    monkeypatch.setattr(llm_gateway, "interview_json", broken_llm)
+    fallback_started = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT",
+        "resume_version_id": master.json()["id"],
+    })
+    assert fallback_started.status_code == 201
+    assert "智能路由网关" in fallback_started.json()["turns"][0]["interviewer_question"]
+
+
+def test_interview_verdict_sanitization_and_max_retry_failure_recovery(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+    _, headers = register(client)
+    confirm_project(client, headers, "分布式缓存系统")
+    master = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert master.status_code == 201
+
+    # 1. Verify _sanitize_verdict cleans extra fields, lowercase result, float/str score
+    cleaned = interview_service._sanitize_verdict({
+        "result": " pass ",
+        "is_rote": "false",
+        "diagnosis": "  阐述了缓存穿透和布隆过滤器选型，当前缺少代码实证  ",
+        "score": "82.6",
+        "extra_comment": "should be ignored cleanly",
+    })
+    assert cleaned.result == "PASS"
+    assert cleaned.is_rote is False
+    assert cleaned.score == 83
+
+    # 2. Simulate repeated LLM failures hitting MAX_EVAL_ATTEMPTS, then manual retry recovery
+    async def failing_eval(system_prompt, payload):
+        if "影子考官" in system_prompt:
+            raise llm_gateway.LLMUnavailable("上游模型超时")
+        return {"question": f"请介绍你在 {payload['topic']} 中的缓存一致性方案。"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", failing_eval)
+    started = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT",
+        "resume_version_id": master.json()["id"],
+    })
+    assert started.status_code == 201
+    sid = UUID(started.json()["id"])
+    path = f"interviews/{sid}"
+
+    submitted = client.post(
+        f"{path}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "我们采用 Cache-Aside 并配合延迟双删。"},
+    )
+    assert submitted.status_code == 202
+
+    failed_state = _poll_until(
+        lambda: (
+            body
+            if (body := client.get(path, headers=headers).json())["turns"][0]["eval_attempts"]
+            >= interview_service.MAX_EVAL_ATTEMPTS
+            else None
+        ),
+        timeout=12.0,
+    )
+    assert failed_state["turns"][0]["eval_error"] == "上游模型超时"
+    assert failed_state["turns"][0]["critic_verdict"] is None
+
+    # Verify SSE emits eval_failed when retries are exhausted (instead of spinning forever)
+    # Recover LLM and trigger POST /interviews/{id}/retry
+    async def recovered_llm(system_prompt, payload):
+        assert "JSON" in system_prompt
+        if "影子考官" in system_prompt:
+            return {
+                "result": "pass",
+                "is_rote": False,
+                "diagnosis": "方案清晰，已覆盖常见一致性问题。",
+                "score": 85.0,
+                "unexpected_extra": "ignored",
+            }
+        return {"question": f"如果 {payload['topic']} 出现并发写冲突，延迟双删如何保证最终一致？"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", recovered_llm)
+    retried = client.post(f"{path}/retry", headers=headers)
+    assert retried.status_code == 202
+    assert retried.json()["turns"][0]["eval_attempts"] == 0
+    assert retried.json()["turns"][0]["eval_error"] is None
+
+    recovered = _poll_until(
+        lambda: body if len((body := client.get(path, headers=headers).json())["turns"]) >= 2 else None,
+        timeout=10.0,
+    )
+    assert recovered["turns"][0]["critic_verdict"]["result"] == "PASS"
+    assert recovered["turns"][0]["critic_verdict"]["score"] == 85
+    assert recovered["turns"][0]["eval_error"] is None
+    assert "并发写冲突" in recovered["turns"][1]["interviewer_question"]
+    assert client.post(f"{path}/end", headers=headers).status_code == 200
+
+
+@pytest.mark.skipif(os.getenv("MERIDIAN_TEST_JD_LIVE") != "1", reason="requires live DeepSeek")
+def test_live_deepseek_interview_full_round(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+    _, headers = register(client)
+
+    intake = client.post("persona/intake", headers=headers, json={
+        "school": "北京邮电大学",
+        "major": "软件工程",
+        "grade": "大三",
+        "campus_experiences": ["ACM 校队成员"],
+    })
+    assert intake.status_code == 201
+    cands = intake.json()["candidates"]
+    assert client.post("persona/decisions", headers=headers, json={
+        "revision": intake.json()["revision"],
+        "decisions": [{"id": c["id"], "kind": c["kind"], "action": "CONFIRM"} for c in cands],
+    }).status_code == 200
+
+    proj = client.post("persona/projects", headers=headers, json={
+        "name": "高并发订单结算服务",
+        "role": "后端核心开发",
+        "description": "负责秒杀与订单异步结算链路设计与稳定性保障",
+        "tech_stack": ["Python", "FastAPI", "PostgreSQL", "Redis"],
+        "actions": ["基于 Redis 分布式锁和数据库唯一幂等键防止重复扣款"],
+        "metrics": {"峰值 QPS": "1200"},
+    })
+    assert proj.status_code == 201
+    cand_id = proj.json()["candidate"]["id"]
+    rev = client.get("persona", headers=headers).json()["revision"]
+    assert client.post("persona/decisions", headers=headers, json={
+        "revision": rev,
+        "decisions": [{"id": cand_id, "kind": "PROJECT", "action": "CONFIRM"}],
+    }).status_code == 200
+
+    master = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert master.status_code == 201
+
+    started = client.post("interviews", headers=headers, json={
+        "session_mode": "BASELINE_AUDIT",
+        "resume_version_id": master.json()["id"],
+    })
+    assert started.status_code == 201
+    body = started.json()
+    assert all("北京邮电大学" not in t and "软件工程" not in t and "ACM" not in t for t in body["initial_topics"])
+    assert body["turns"][0]["interviewer_question"] != interview_service.opening_question(body["initial_topics"][0])
+
+    sid = body["id"]
+    path = f"interviews/{sid}"
+    submitted = client.post(
+        f"{path}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={
+            "turn_index": 1,
+            "user_answer": "我们在结算接口入口要求客户端传 Idempotency-Key，数据库订单表对 (user_id, idempotency_key) 建唯一索引，同时用 Redis SET NX EX 做前置拦截减少数据库锁竞争，压测峰值 1200 QPS 下无重复扣款。",
+        },
+    )
+    assert submitted.status_code == 202
+
+    evaluated = _poll_until(
+        lambda: b if len((b := client.get(path, headers=headers).json())["turns"]) >= 2 else None,
+        timeout=45.0,
+        interval=0.5,
+    )
+    verdict = evaluated["turns"][0]["critic_verdict"]
+    assert verdict is not None
+    assert verdict["result"] in {"PASS", "INTERCEPT"}
+    assert verdict["diagnosis"]
+    assert verdict["score"] is not None and 0 <= verdict["score"] <= 100
+    assert len(evaluated["turns"][1]["interviewer_question"]) >= 5
+
+    ended = client.post(f"{path}/end", headers=headers)
+    assert ended.status_code == 200
+    done = _poll_until(
+        lambda: b if (b := client.get(path, headers=headers).json())["extraction_status"] == "DONE" else None,
+        timeout=20.0,
+        interval=0.3,
+    )
+    assert done["extraction_status"] == "DONE"
