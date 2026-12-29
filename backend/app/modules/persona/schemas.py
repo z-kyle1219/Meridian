@@ -1,3 +1,5 @@
+from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -104,7 +106,9 @@ class Profile(Fields):
 
 
 class Evidence(DTO):
-    source_type: Literal["INTAKE", "CHAT", "RESUME_PDF", "MANUAL_PROJECT", "REPO_SCAN", "INTERVIEW_REVIEW"]
+    source_type: Literal[
+        "INTAKE", "CHAT", "RESUME_PDF", "MANUAL_PROJECT", "REPO_SCAN", "INTERVIEW_REVIEW", "PREP_LOG"
+    ]
     source_id: UUID
     item_key: str
 
@@ -189,6 +193,80 @@ class Spot(DTO):
     evidence: Evidence
 
 
+LogType = Literal["DAILY_PREP", "REAL_INTERVIEW", "CODE_UPDATE", "REFLECTION"]
+MemoryType = Literal["TECH_LEARNING", "INTERVIEW_LESSON", "PROJECT_UPDATE", "SELF_REFLECTION", "GOAL"]
+TemporalMode = Literal["POINT", "INTERVAL", "ONGOING"]
+
+
+class LogCreate(DTO):
+    raw_content: str = Field(min_length=2, max_length=4000)
+    log_type: LogType | None = None
+    mood_tag: str | None = Field(None, min_length=1, max_length=32)
+    related_jd_id: UUID | None = None
+    happened_at: datetime | None = None
+
+
+class PrepLog(DTO):
+    id: UUID
+    log_type: LogType | None = None
+    raw_content: str
+    mood_tag: str | None = None
+    related_jd_id: UUID | None = None
+    extraction_status: Literal["PENDING", "PROCESSING", "DONE", "FAILED"]
+    happened_at: datetime
+    created_at: datetime
+
+
+class MemoryFields(DTO):
+    memory_type: MemoryType = "TECH_LEARNING"
+    content: str = Field(min_length=1, max_length=1000)
+    skill_tags: list[Entry] = Field(default_factory=list, max_length=10)
+    evidence_weight: Decimal = Decimal("0.5")
+    temporal_mode: TemporalMode = "POINT"
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
+
+    @field_validator("evidence_weight", mode="before")
+    @classmethod
+    def check_weight(cls, value: Any) -> Decimal:
+        dec = Decimal(str(value)).quantize(Decimal("0.1"))
+        if dec not in {Decimal("1.0"), Decimal("0.8"), Decimal("0.5"), Decimal("0.2")}:
+            raise ValueError("evidence_weight 须为 1.0/0.8/0.5/0.2")
+        return dec
+
+    @model_validator(mode="after")
+    def check_valid_window(self):
+        if self.valid_from and self.valid_until and self.valid_until <= self.valid_from:
+            raise ValueError("valid_until 必须晚于 valid_from")
+        return self
+
+
+class MemoryPatch(DTO):
+    memory_type: MemoryType | None = None
+    content: str | None = Field(None, min_length=1, max_length=1000)
+    skill_tags: list[Entry] | None = Field(None, max_length=10)
+    temporal_mode: TemporalMode | None = None
+
+    @model_validator(mode="after")
+    def nonempty(self):
+        if not self.model_fields_set or any(getattr(self, k) is None for k in self.model_fields_set):
+            raise ValueError("请填写至少一项记忆修改字段")
+        return self
+
+
+class Memory(DTO):
+    id: UUID
+    memory_type: MemoryType
+    content: str
+    skill_tags: list[str] = Field(default_factory=list)
+    evidence_weight: Decimal
+    temporal_mode: TemporalMode
+    valid_from: datetime
+    valid_until: datetime | None = None
+    evidence: Evidence
+    created_at: datetime
+
+
 class CodeFact(DTO):
     project_id: UUID
     evidence: Evidence
@@ -200,11 +278,12 @@ class Context(DTO):
     profile: Profile
     spots: list[Spot] = Field(default_factory=list)
     code: list[CodeFact] = Field(default_factory=list)
+    memories: list[Memory] = Field(default_factory=list)
 
 
 class Candidate(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT"]
+    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT", "MEMORY"]
     evidence: Evidence
     payload: dict
     confirmation_status: Literal["PENDING_USER"]
@@ -244,7 +323,7 @@ class ChatEnvelope(DTO):
 
 class Decision(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT"]
+    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT", "MEMORY"]
     action: Literal["CONFIRM", "REJECT"]
     edited_payload: dict[str, Any] | None = None
 
@@ -266,6 +345,13 @@ class Decision(DTO):
                 )
             elif self.kind == "BLIND_SPOT":
                 validated = BlindSpotPatch.model_validate(self.edited_payload)
+                object.__setattr__(
+                    self,
+                    "edited_payload",
+                    validated.model_dump(mode="json", exclude_unset=True),
+                )
+            elif self.kind == "MEMORY":
+                validated = MemoryPatch.model_validate(self.edited_payload)
                 object.__setattr__(
                     self,
                     "edited_payload",

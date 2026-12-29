@@ -13,7 +13,7 @@ from ...core.llm_gateway import (
     extract_profile_images,
     sanitize_extraction,
 )
-from . import repos, repository as repo, scanner, spots as spot_repo
+from . import memories as memory_repo, repos, repository as repo, scanner, spots as spot_repo
 from .schemas import (
     Batch,
     BlindSpotFields,
@@ -25,7 +25,11 @@ from .schemas import (
     Evidence,
     Fields,
     Intake,
+    LogCreate,
+    Memory,
+    MemoryFields,
     Patch,
+    PrepLog,
     Profile,
     ProjectFields,
     Queue,
@@ -338,6 +342,7 @@ async def candidates(db, user) -> Queue:
         *await repo.pending(db, user),
         *await repos.pending(db, user),
         *await spot_repo.pending(db, user),
+        *await memory_repo.pending(db, user),
     ]
     return Queue(
         revision=profile.revision,
@@ -346,10 +351,32 @@ async def candidates(db, user) -> Queue:
 
 
 async def propose(db, user, evidence: Evidence, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
-    if kind != "BLIND_SPOT":
-        raise HTTPException(422, f"不支持的提议类型: {kind}")
-    validated = BlindSpotFields.model_validate(payload).model_dump(mode="json")
-    return await spot_repo.propose(db, user, evidence, validated)
+    if kind == "BLIND_SPOT":
+        validated = BlindSpotFields.model_validate(payload).model_dump(mode="json")
+        return await spot_repo.propose(db, user, evidence, validated)
+    if kind == "MEMORY":
+        return await memory_repo.propose(db, user, evidence, payload)
+    raise HTTPException(422, f"不支持的提议类型: {kind}")
+
+
+async def create_log(db, user, data: LogCreate) -> PrepLog:
+    if data.related_jd_id is not None:
+        from ..resume import jd_service
+
+        await jd_service.get_jd(db, user, data.related_jd_id)
+    return await memory_repo.create_log(db, user, data)
+
+
+async def list_logs(db, user) -> list[PrepLog]:
+    return await memory_repo.list_logs(db, user)
+
+
+async def get_log(db, user, log_id) -> PrepLog:
+    return await memory_repo.get_log(db, user, log_id)
+
+
+async def list_memories(db, user) -> list[Memory]:
+    return await memory_repo.confirmed(db, user)
 
 
 def _row_to_spot(row: dict[str, Any]) -> Spot:
@@ -388,11 +415,15 @@ async def decide(db, user, batch: Batch) -> Profile:
 
     scans = [d.id for d in batch.decisions if d.kind == "REPO_SCAN"]
     spot_ids = [d.id for d in batch.decisions if d.kind == "BLIND_SPOT"]
-    change_ids = [key for key in decisions if key not in scans and key not in spot_ids]
+    memory_ids = [d.id for d in batch.decisions if d.kind == "MEMORY"]
+    change_ids = [
+        key for key in decisions if key not in scans and key not in spot_ids and key not in memory_ids
+    ]
     rows = [
         *(await repo.pending(db, user, change_ids) if change_ids else []),
         *(await repos.pending(db, user, scans) if scans else []),
         *(await spot_repo.pending(db, user, spot_ids) if spot_ids else []),
+        *(await memory_repo.pending(db, user, memory_ids) if memory_ids else []),
     ]
     if len(rows) != len(decisions):
         raise HTTPException(404, "待核对记录不存在")
@@ -425,6 +456,18 @@ async def decide(db, user, batch: Batch) -> Profile:
             except ValidationError:
                 raise HTTPException(422, "盲区字段格式无效，请检查严重度与文案长度") from None
             await spot_repo.decide(db, user, row_id, "CONFIRMED", validated_spot)
+            confirmed_any = True
+            continue
+        if row_kind == "MEMORY":
+            if decision.action == "REJECT":
+                await memory_repo.decide(db, user, row_id, "REJECTED")
+                continue
+            merged_mem = payload | (decision.edited_payload or {})
+            try:
+                validated_mem = MemoryFields.model_validate(merged_mem).model_dump(mode="json")
+            except ValidationError:
+                raise HTTPException(422, "长期记忆字段格式无效，请检查内容和标签") from None
+            await memory_repo.decide(db, user, row_id, "CONFIRMED", validated_mem)
             confirmed_any = True
             continue
         if decision.action == "REJECT":
@@ -495,8 +538,19 @@ async def decide(db, user, batch: Batch) -> Profile:
             }
             for s in confirmed_spots
         ]
+        confirmed_memories = await memory_repo.confirmed(db, user)
+        memories_snapshot = [
+            {
+                "id": str(m.id),
+                "memory_type": m.memory_type,
+                "content": m.content,
+                "skill_tags": m.skill_tags,
+                "temporal_mode": m.temporal_mode,
+            }
+            for m in confirmed_memories[:30]
+        ]
         await repo.save_formal_state(
-            db, user, merged_fields, projects_snapshot, repos_snapshot, spots_snapshot
+            db, user, merged_fields, projects_snapshot, repos_snapshot, spots_snapshot, memories_snapshot
         )
 
     return await get_profile(db, user)
@@ -547,7 +601,8 @@ async def get_context(db, user, project_ids=None, skill_tags=None) -> Context:
             )
     spot_rows = await spot_repo.confirmed(db, user, active_only=True, skill_tags=skill_tags)
     active_spots = [_row_to_spot(row) for row in spot_rows]
-    return Context(profile=profile, spots=active_spots, code=code)
+    active_memories = await memory_repo.confirmed(db, user, skill_tags=skill_tags)
+    return Context(profile=profile, spots=active_spots, code=code, memories=active_memories)
 
 
 async def bind_repo(db, user, project_id, source, contents=None):

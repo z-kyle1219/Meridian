@@ -17,6 +17,7 @@ from .core import redis_bus
 from .routes import router
 from .workers.repo_scan import run_worker
 from .workers.interview import run_interviews
+from .workers.memory_extract import run_memory_extractor
 
 
 @asynccontextmanager
@@ -38,6 +39,9 @@ async def lifespan(app: FastAPI):
                 redis_client=redis_client,
                 arq_pool=arq_pool,
             )
+        ))
+        tasks.append(asyncio.create_task(
+            run_memory_extractor(app.state.session_factory, stop)
         ))
     try:
         yield

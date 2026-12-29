@@ -20,7 +20,10 @@ from .modules.persona.schemas import (
     ChatIntake,
     ChatResult,
     Intake,
+    LogCreate,
+    Memory,
     Patch,
+    PrepLog,
     Profile,
     ProjectFields,
     Queue,
@@ -441,3 +444,42 @@ async def decide(db: DB, user: User, data: Batch) -> Profile:
 @router.get("/persona/spots")
 async def persona_spots(db: DB, user: User) -> list[Spot]:
     return await service.list_spots(db, user)
+
+
+class PersonaLogRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(422, "请检查微日记内容、分类、补录时间或关联岗位") from exc
+
+        return route
+
+
+log_router = APIRouter(route_class=PersonaLogRoute)
+
+
+@log_router.post("/persona/logs", status_code=201)
+async def create_prep_log(db: DB, user: User, data: LogCreate) -> PrepLog:
+    return await service.create_log(db, user, data)
+
+
+@log_router.get("/persona/logs")
+async def list_prep_logs(db: DB, user: User) -> list[PrepLog]:
+    return await service.list_logs(db, user)
+
+
+@log_router.get("/persona/logs/{id}")
+async def get_prep_log(id: UUID, db: DB, user: User) -> PrepLog:
+    return await service.get_log(db, user, id)
+
+
+@log_router.get("/persona/memories")
+async def list_prep_memories(db: DB, user: User) -> list[Memory]:
+    return await service.list_memories(db, user)
+
+
+router.include_router(log_router)
