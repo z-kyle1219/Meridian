@@ -4,6 +4,10 @@ import type {
   BlindSpotPayload,
   Candidate,
   IntakeResponse,
+  LogType,
+  Memory,
+  MemoryPayload,
+  PrepLog,
   ProfileFields,
   ProjectFields,
   Queue,
@@ -92,9 +96,36 @@ export type DecisionInput = {
   id: string;
   kind: Candidate["kind"];
   action: "CONFIRM" | "REJECT";
-  edited_payload?: ProfileFields | ProjectFields | Partial<BlindSpotPayload>;
+  edited_payload?: ProfileFields | ProjectFields | Partial<BlindSpotPayload> | Partial<MemoryPayload>;
 };
 
 export async function submitDecisions(token: string, revision: number, decisions: DecisionInput[]) {
   return request<BaseProfile>("persona/decisions", token, { revision, decisions });
+}
+
+export async function createPrepLog(
+  token: string,
+  payload: {
+    raw_content: string;
+    log_type?: LogType | null;
+    mood_tag?: string | null;
+    related_jd_id?: string | null;
+    happened_at?: string | null;
+  }
+) {
+  return request<PrepLog>("persona/logs", token, {
+    raw_content: payload.raw_content,
+    ...(payload.log_type ? { log_type: payload.log_type } : {}),
+    ...(payload.mood_tag ? { mood_tag: payload.mood_tag } : {}),
+    ...(payload.related_jd_id ? { related_jd_id: payload.related_jd_id } : {}),
+    ...(payload.happened_at ? { happened_at: payload.happened_at } : {}),
+  });
+}
+
+export async function listPrepLogs(token: string) {
+  return request<PrepLog[]>("persona/logs", token);
+}
+
+export async function listMemories(token: string) {
+  return request<Memory[]>("persona/memories", token);
 }

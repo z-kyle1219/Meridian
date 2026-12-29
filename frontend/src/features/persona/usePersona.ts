@@ -230,9 +230,11 @@ export function usePersona(token: string) {
             ? "仓库代码实证已确认入库"
             : item.kind === "BLIND_SPOT"
               ? "知识盲区已确认入库，下场面试将优先考察"
-              : item.kind === "PROJECT"
-                ? "项目卡片已确认写入正式档案"
-                : "基础档案已确认更新"
+              : item.kind === "MEMORY"
+                ? "长期记忆已确认入库，可在「成长画像与记忆」查看"
+                : item.kind === "PROJECT"
+                  ? "项目卡片已确认写入正式档案"
+                  : "基础档案已确认更新"
       );
       await refresh();
     });
@@ -259,7 +261,9 @@ export function usePersona(token: string) {
     });
   }
 
-  async function resubmitStaleCandidate(item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" }>) {
+  async function resubmitStaleCandidate(
+    item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" }>
+  ) {
     if (!state) return;
     await runAction(async () => {
       const edited = buildEditedPayload(item, candidateDrafts);

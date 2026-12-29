@@ -3,6 +3,8 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import { AuthView } from "./features/auth/AuthView";
 import { useAuth } from "./features/auth/useAuth";
+import { GrowthMemoryPage } from "./features/growth/GrowthMemoryPage";
+import { useGrowth } from "./features/growth/useGrowth";
 import { MockInterviewPage } from "./features/interview/MockInterviewPage";
 import { useInterview } from "./features/interview/useInterview";
 import { ProfileProjectsPage } from "./features/persona/ProfileProjectsPage";
@@ -46,6 +48,7 @@ function AuthenticatedWorkspace({
 
   const resume = useResume(token, projects);
   const interview = useInterview(token, () => void persona.refresh());
+  const growth = useGrowth(token, () => void persona.refresh());
 
   const pendingCount = persona.state?.queue.candidates.length ?? 0;
   const profileRevision = persona.state?.profile.revision ?? 0;
@@ -124,6 +127,13 @@ function AuthenticatedWorkspace({
             onGoToResume={() => setRoom("resume")}
           />
         )}
+        {room === "growth" && (
+          <GrowthMemoryPage
+            growth={growth}
+            jds={resume.jds}
+            onOpenReview={() => setReviewOpen(true)}
+          />
+        )}
       </AppShell>
 
       {persona.state && (
@@ -134,8 +144,14 @@ function AuthenticatedWorkspace({
           drafts={persona.candidateDrafts}
           setDrafts={persona.setCandidateDrafts}
           busy={persona.busy}
-          onDecideSingle={(item, action) => void persona.decideSingle(item, action)}
-          onConfirmAllFresh={() => void persona.confirmAllFresh()}
+          onDecideSingle={(item, action) =>
+            void persona.decideSingle(item, action).then(() => {
+              if (item.kind === "MEMORY") void growth.refresh();
+            })
+          }
+          onConfirmAllFresh={() =>
+            void persona.confirmAllFresh().then(() => void growth.refresh())
+          }
           onResubmitStale={item => void persona.resubmitStaleCandidate(item)}
         />
       )}

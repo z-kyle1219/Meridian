@@ -1,11 +1,13 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { IconCheck, IconClose } from "../../components/ui/Icons";
 import {
+  memoryTypeLabels,
   profileKeys,
   profileLabels,
   sourceLabels,
   type Candidate,
   type CandidateDraft,
+  type MemoryType,
   type Queue,
 } from "../../types/persona";
 import { candidateToDraft } from "./draftUtils";
@@ -40,7 +42,7 @@ export function ReviewDrawer({
   busy: boolean;
   onDecideSingle: (item: Candidate, action: "CONFIRM" | "REJECT") => void;
   onConfirmAllFresh: () => void;
-  onResubmitStale: (item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" }>) => void;
+  onResubmitStale: (item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" }>) => void;
 }) {
   const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
   if (!open) return null;
@@ -216,6 +218,115 @@ export function ReviewDrawer({
                             value={spot.action_item}
                             maxLength={1000}
                             onChange={e => updateSpot({ action_item: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    <footer className="candidate-footer">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busy}
+                        onClick={() => onDecideSingle(item, "REJECT")}
+                      >
+                        拒绝
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={busy}
+                        onClick={() => toggleEdit(item.id)}
+                      >
+                        {isEditing ? "收起" : "修改"}
+                      </button>
+                      <button className="btn btn-sm" disabled={busy}>
+                        <IconCheck size={14} className="icon-mint" />
+                        <span>确认入库</span>
+                      </button>
+                    </footer>
+                  </form>
+                );
+              }
+
+              if (item.kind === "MEMORY") {
+                const rawDraft = drafts[item.id] ?? candidateToDraft(item);
+                const mem =
+                  rawDraft.kind === "MEMORY"
+                    ? rawDraft.memory
+                    : {
+                        memory_type: item.payload.memory_type,
+                        content: item.payload.content,
+                        skill_tags: (item.payload.skill_tags ?? []).join(", "),
+                      };
+                const updateMem = (patch: Partial<typeof mem>) =>
+                  setDrafts(prev => ({
+                    ...prev,
+                    [item.id]: { kind: "MEMORY", memory: { ...mem, ...patch } },
+                  }));
+
+                return (
+                  <form
+                    key={item.id}
+                    className="candidate-tile"
+                    onSubmit={e => {
+                      e.preventDefault();
+                      onDecideSingle(item, "CONFIRM");
+                    }}
+                  >
+                    <div className="card-head">
+                      <span className="pill is-mint">
+                        长期记忆 · {memoryTypeLabels[mem.memory_type]}
+                      </span>
+                      <span className="mono" style={{ fontSize: 12, color: "var(--text-subink)" }}>
+                        {sourceLabels.PREP_LOG}
+                      </span>
+                    </div>
+
+                    {!isEditing ? (
+                      <div className="form-stack" style={{ gap: 8 }}>
+                        <p style={{ fontSize: 13.5, color: "var(--text-ink)", lineHeight: 1.6 }}>
+                          {mem.content}
+                        </p>
+                        {item.payload.skill_tags.length > 0 && (
+                          <ul className="chip-list">
+                            {item.payload.skill_tags.slice(0, 6).map((tag, idx) => (
+                              <li key={idx} className="chip">
+                                {tag}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="form-stack">
+                        <label className="field">
+                          记忆类型
+                          <select
+                            value={mem.memory_type}
+                            onChange={e => updateMem({ memory_type: e.target.value as MemoryType })}
+                          >
+                            {(Object.keys(memoryTypeLabels) as MemoryType[]).map(k => (
+                              <option key={k} value={k}>
+                                {memoryTypeLabels[k]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="field">
+                          记忆内容
+                          <textarea
+                            rows={2}
+                            maxLength={1000}
+                            value={mem.content}
+                            onChange={e => updateMem({ content: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          技能标签（逗号分隔，短词）
+                          <input
+                            value={mem.skill_tags}
+                            onChange={e => updateMem({ skill_tags: e.target.value })}
                           />
                         </label>
                       </div>

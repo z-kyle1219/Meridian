@@ -3,6 +3,7 @@ import {
   type BlindSpotPayload,
   type Candidate,
   type CandidateDraft,
+  type MemoryPayload,
   type ProfileDraft,
   type ProfileFields,
   type ProjectDraft,
@@ -109,6 +110,16 @@ export function candidateToDraft(item: Exclude<Candidate, { kind: "REPO_SCAN" }>
       },
     };
   }
+  if (item.kind === "MEMORY") {
+    return {
+      kind: "MEMORY",
+      memory: {
+        memory_type: item.payload.memory_type,
+        content: item.payload.content,
+        skill_tags: (item.payload.skill_tags ?? []).join(", "),
+      },
+    };
+  }
   return {
     kind: "PROFILE",
     fields: profileToDraft(item.payload),
@@ -119,9 +130,22 @@ export function candidateToDraft(item: Exclude<Candidate, { kind: "REPO_SCAN" }>
 export function buildEditedPayload(
   item: Candidate,
   drafts: Record<string, CandidateDraft>
-): ProfileFields | ProjectFields | Partial<BlindSpotPayload> | undefined {
+): ProfileFields | ProjectFields | Partial<BlindSpotPayload> | Partial<MemoryPayload> | undefined {
   if (item.kind === "REPO_SCAN") return undefined;
   const draft = drafts[item.id] ?? candidateToDraft(item);
+  if (draft.kind === "MEMORY") {
+    const content = draft.memory.content.trim();
+    if (!content) throw new Error("长期记忆内容不能为空");
+    return {
+      memory_type: draft.memory.memory_type,
+      content,
+      skill_tags: draft.memory.skill_tags
+        .split(/[,，、\n]/)
+        .map(v => v.trim())
+        .filter(Boolean)
+        .slice(0, 10),
+    };
+  }
   if (draft.kind === "BLIND_SPOT") {
     const skill_tag = draft.spot.skill_tag.trim();
     const expected_standard = draft.spot.expected_standard.trim();

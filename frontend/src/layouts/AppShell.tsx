@@ -8,7 +8,7 @@ import {
   IconUser,
 } from "../components/ui/Icons";
 
-export type WorkspaceRoom = "persona" | "resume" | "interview";
+export type WorkspaceRoom = "persona" | "resume" | "interview" | "growth";
 
 const roomMeta: Record<
   WorkspaceRoom,
@@ -17,6 +17,7 @@ const roomMeta: Record<
   persona: { label: "档案与项目", subtitle: "结构化求职档案与工程项目事实库", Icon: IconUser },
   resume: { label: "简历与岗位", subtitle: "主简历条目编排与目标岗位定制", Icon: IconFileText },
   interview: { label: "模拟面试", subtitle: "实证追问 · 影子考官 · 盲区沉淀", Icon: IconForum },
+  growth: { label: "成长画像与记忆", subtitle: "一句话微日记 · 长期记忆 · 成长演进", Icon: IconSparkles },
 };
 
 export function AppShell({
@@ -76,11 +77,6 @@ export function AppShell({
         </div>
 
         <div className="rail-footer">
-          <div className="rail-phase-card" aria-disabled="true" title="Phase 2 开放">
-            <IconSparkles size={15} />
-            <span>成长画像与记忆 · Phase 2</span>
-          </div>
-
           <div className="rail-user-bar">
             <div className="rail-stat-pill">
               <span>档案版本</span>

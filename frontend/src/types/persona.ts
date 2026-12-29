@@ -17,7 +17,8 @@ export type SourceType =
   | "RESUME_PDF"
   | "MANUAL_PROJECT"
   | "REPO_SCAN"
-  | "INTERVIEW_REVIEW";
+  | "INTERVIEW_REVIEW"
+  | "PREP_LOG";
 
 export const sourceLabels: Record<SourceType, string> = {
   REPO_SCAN: "仓库静态扫描",
@@ -26,6 +27,65 @@ export const sourceLabels: Record<SourceType, string> = {
   RESUME_PDF: "来自简历 PDF",
   INTAKE: "来自手填资料",
   MANUAL_PROJECT: "来自手动项目",
+  PREP_LOG: "来自微日记抽取",
+};
+
+export type LogType = "DAILY_PREP" | "REAL_INTERVIEW" | "CODE_UPDATE" | "REFLECTION";
+
+export const logTypeLabels: Record<LogType, string> = {
+  DAILY_PREP: "日常备考",
+  REAL_INTERVIEW: "真实面经",
+  CODE_UPDATE: "代码迭代",
+  REFLECTION: "复盘反思",
+};
+
+export type MemoryType =
+  | "TECH_LEARNING"
+  | "INTERVIEW_LESSON"
+  | "PROJECT_UPDATE"
+  | "SELF_REFLECTION"
+  | "GOAL";
+
+export const memoryTypeLabels: Record<MemoryType, string> = {
+  TECH_LEARNING: "技术收获",
+  INTERVIEW_LESSON: "面试教训",
+  PROJECT_UPDATE: "项目进展",
+  SELF_REFLECTION: "自我反思",
+  GOAL: "阶段目标",
+};
+
+export type PrepLog = {
+  id: string;
+  log_type: LogType | null;
+  raw_content: string;
+  mood_tag: string | null;
+  related_jd_id: string | null;
+  extraction_status: "PENDING" | "PROCESSING" | "DONE" | "FAILED";
+  happened_at: string;
+  created_at: string;
+};
+
+export type MemoryPayload = {
+  memory_type: MemoryType;
+  content: string;
+  skill_tags: string[];
+  evidence_weight: number;
+  temporal_mode: "POINT" | "INTERVAL" | "ONGOING";
+  valid_from?: string | null;
+  valid_until?: string | null;
+};
+
+export type Memory = {
+  id: string;
+  memory_type: MemoryType;
+  content: string;
+  skill_tags: string[];
+  evidence_weight: number;
+  temporal_mode: "POINT" | "INTERVAL" | "ONGOING";
+  valid_from: string;
+  valid_until: string | null;
+  evidence: Evidence;
+  created_at: string;
 };
 
 export type Evidence = {
@@ -141,6 +201,14 @@ export type Candidate =
       payload: BlindSpotPayload;
       confirmation_status: "PENDING_USER";
       base_revision: null;
+    }
+  | {
+      id: string;
+      kind: "MEMORY";
+      evidence: Evidence;
+      payload: MemoryPayload;
+      confirmation_status: "PENDING_USER";
+      base_revision: null;
     };
 
 export type Queue = {
@@ -186,10 +254,17 @@ export type BlindSpotDraft = {
   action_item: string;
 };
 
+export type MemoryDraft = {
+  memory_type: MemoryType;
+  content: string;
+  skill_tags: string;
+};
+
 export type CandidateDraft =
   | { kind: "PROFILE"; fields: ProfileDraft; expanded: boolean }
   | { kind: "PROJECT"; project: ProjectDraft }
-  | { kind: "BLIND_SPOT"; spot: BlindSpotDraft };
+  | { kind: "BLIND_SPOT"; spot: BlindSpotDraft }
+  | { kind: "MEMORY"; memory: MemoryDraft };
 
 export type ChatEntry = {
   turn: number;
