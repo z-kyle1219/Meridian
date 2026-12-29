@@ -1,5 +1,6 @@
 import io
 import re
+from datetime import date, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -15,6 +16,8 @@ from ...core.llm_gateway import (
 )
 from . import memories as memory_repo, repos, repository as repo, scanner, spots as spot_repo
 from .schemas import (
+    ActivityDay,
+    ActivitySummary,
     Batch,
     BlindSpotFields,
     Candidate,
@@ -24,10 +27,12 @@ from .schemas import (
     Context,
     Evidence,
     Fields,
+    GrowthPortrait,
     Intake,
     LogCreate,
     Memory,
     MemoryChangeRequest,
+    MemoryEvolution,
     MemoryFields,
     Patch,
     PrepLog,
@@ -35,7 +40,9 @@ from .schemas import (
     ProjectFields,
     Queue,
     ResumePreview,
+    SelfReportedPortrait,
     Spot,
+    VerifiedPortrait,
 )
 
 MAX_TEXT_PDF_BYTES = 10 * 1024 * 1024
@@ -409,6 +416,155 @@ async def propose_memory_change(db, user, memory_id, data: MemoryChangeRequest) 
     )
     row = (await repo.pending(db, user, [candidate_id]))[0]
     return Candidate.model_validate(dict(row))
+
+
+async def get_activity(
+    db, user, *, tz_name: str = "Asia/Shanghai", days: int = 84
+) -> ActivitySummary:
+    if not 7 <= days <= 366:
+        raise HTTPException(422, "日期范围须在 7 至 366 天之间")
+
+    from ..interview import service as interview_service
+
+    logs = await memory_repo.list_logs(db, user, limit=500)
+    mems = await memory_repo.confirmed(db, user, limit=500)
+    sessions = await interview_service.list_session_summaries(db, user)
+
+    all_ts = [
+        *(log.happened_at for log in logs),
+        *(sess.started_at for sess in sessions),
+        *(mem.valid_from for mem in mems),
+    ]
+    today_local, local_dates = await memory_repo.resolve_local_dates(db, tz_name, all_ts)
+    log_dates = local_dates[: len(logs)]
+    sess_dates = local_dates[len(logs) : len(logs) + len(sessions)]
+    mem_dates = local_dates[len(logs) + len(sessions) :]
+
+    start_day = today_local - timedelta(days=days - 1)
+    buckets: dict[date, dict[str, Any]] = {}
+    for offset in range(days):
+        d = start_day + timedelta(days=offset)
+        buckets[d] = {"log_count": 0, "interview_count": 0, "memory_count": 0, "highlights": []}
+
+    total_logs = 0
+    for log, day in zip(logs, log_dates):
+        if day in buckets:
+            buckets[day]["log_count"] += 1
+            total_logs += 1
+            if len(buckets[day]["highlights"]) < 4:
+                buckets[day]["highlights"].append(f"微日记：{log.raw_content[:36]}")
+
+    total_interviews = 0
+    for sess, day in zip(sessions, sess_dates):
+        if day in buckets:
+            buckets[day]["interview_count"] += 1
+            total_interviews += 1
+            if len(buckets[day]["highlights"]) < 4:
+                mode_label = "岗位面" if sess.session_mode == "JD_TARGETED" else "摸底面"
+                score_text = f"（{sess.overall_score}分）" if sess.overall_score is not None else ""
+                buckets[day]["highlights"].append(f"模拟面试 · {mode_label}{score_text}")
+
+    total_memories = 0
+    for mem, day in zip(mems, mem_dates):
+        if day in buckets:
+            buckets[day]["memory_count"] += 1
+            total_memories += 1
+            if len(buckets[day]["highlights"]) < 4:
+                buckets[day]["highlights"].append(f"长期记忆：{mem.content[:36]}")
+
+    daily: list[ActivityDay] = []
+    for offset in range(days):
+        d = start_day + timedelta(days=offset)
+        b = buckets[d]
+        total = b["log_count"] + b["interview_count"] + b["memory_count"]
+        daily.append(
+            ActivityDay(
+                date=d.isoformat(),
+                log_count=b["log_count"],
+                interview_count=b["interview_count"],
+                memory_count=b["memory_count"],
+                total=total,
+                highlights=b["highlights"],
+            )
+        )
+
+    active_days = sum(1 for item in daily if item.total > 0)
+    streak = 0
+    cursor = today_local
+    while cursor in buckets:
+        b = buckets[cursor]
+        if (b["log_count"] + b["interview_count"] + b["memory_count"]) > 0:
+            streak += 1
+            cursor -= timedelta(days=1)
+        elif cursor == today_local:
+            cursor -= timedelta(days=1)
+        else:
+            break
+
+    return ActivitySummary(
+        timezone=tz_name,
+        days=days,
+        streak_days=streak,
+        active_days=active_days,
+        total_logs=total_logs,
+        total_interviews=total_interviews,
+        total_memories=total_memories,
+        daily=daily,
+    )
+
+
+async def get_growth_portrait(db, user) -> GrowthPortrait:
+    from ..interview import service as interview_service
+
+    context = await get_context(db, user)
+    sessions = await interview_service.list_session_summaries(db, user)
+    all_spots = await spot_repo.confirmed(db, user, active_only=False)
+    evolutions_raw = await memory_repo.list_evolutions(db, user, limit=8)
+
+    project_skills = list(
+        dict.fromkeys(
+            tech for proj in context.profile.projects for tech in proj.tech_stack if tech
+        )
+    )[:14]
+    code_skills = list(
+        dict.fromkeys(tag for fact in context.code for tag in fact.skill_tags if tag)
+    )[:10]
+    tag_counts: dict[str, int] = {}
+    for mem in context.memories:
+        for tag in mem.skill_tags:
+            tag_counts[tag] = tag_counts.get(tag, 0) + 1
+    memory_themes = [
+        tag for tag, _ in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+    ]
+
+    completed_sessions = [s for s in sessions if s.ended_at is not None]
+    scores = [s.overall_score for s in completed_sessions if s.overall_score is not None]
+    passed_skills = list(
+        dict.fromkeys(topic for s in completed_sessions for topic in s.passed_topics)
+    )[:10]
+    mastered_count = sum(1 for s in all_spots if s["status"] == "MASTERED")
+    unresolved_count = sum(1 for s in all_spots if s["status"] in {"UNRESOLVED", "VERIFYING"})
+    has_samples = bool(scores or passed_skills or all_spots)
+
+    return GrowthPortrait(
+        self_reported=SelfReportedPortrait(
+            directions=list(context.profile.target_directions),
+            project_skills=project_skills,
+            verified_code_skills=code_skills,
+            memory_themes=memory_themes,
+            project_count=len(context.profile.projects),
+        ),
+        verified=VerifiedPortrait(
+            has_samples=has_samples,
+            status_label="基于已确认面试复盘" if has_samples else "暂无实测",
+            interview_count=len(completed_sessions),
+            average_score=round(sum(scores) / len(scores)) if scores else None,
+            passed_skills=passed_skills,
+            mastered_spots_count=mastered_count,
+            unresolved_spots_count=unresolved_count,
+        ),
+        evolutions=[MemoryEvolution.model_validate(row) for row in evolutions_raw],
+    )
 
 
 def _row_to_spot(row: dict[str, Any]) -> Spot:

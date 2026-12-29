@@ -15,10 +15,12 @@ from .modules.persona import repos, scanner, service
 from .modules.resume import schemas as resume_dto, service as resume_service
 from .modules.interview import schemas as interview_dto, service as interview_service
 from .modules.persona.schemas import (
+    ActivitySummary,
     Batch,
     ChatEnvelope,
     ChatIntake,
     ChatResult,
+    GrowthPortrait,
     Intake,
     LogCreate,
     Memory,
@@ -490,6 +492,18 @@ async def propose_memory_change(
     id: UUID, db: DB, user: User, data: MemoryChangeRequest
 ) -> service.Candidate:
     return await service.propose_memory_change(db, user, id, data)
+
+
+@log_router.get("/persona/activity")
+async def get_persona_activity(
+    db: DB, user: User, tz: str = "Asia/Shanghai", days: int = 84
+) -> ActivitySummary:
+    return await service.get_activity(db, user, tz_name=tz, days=days)
+
+
+@log_router.get("/persona/portrait")
+async def get_persona_portrait(db: DB, user: User) -> GrowthPortrait:
+    return await service.get_growth_portrait(db, user)
 
 
 router.include_router(log_router)

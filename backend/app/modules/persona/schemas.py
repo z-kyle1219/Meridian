@@ -289,6 +289,60 @@ class Memory(DTO):
     created_at: datetime
 
 
+class ActivityDay(DTO):
+    date: str
+    log_count: int = 0
+    interview_count: int = 0
+    memory_count: int = 0
+    total: int = 0
+    highlights: list[str] = Field(default_factory=list)
+
+
+class ActivitySummary(DTO):
+    timezone: str
+    days: int
+    streak_days: int
+    active_days: int
+    total_logs: int
+    total_interviews: int
+    total_memories: int
+    daily: list[ActivityDay] = Field(default_factory=list)
+
+
+class MemoryEvolution(DTO):
+    old_id: UUID
+    old_content: str
+    old_date: datetime
+    new_id: UUID
+    new_content: str
+    new_date: datetime
+    skill_tags: list[str] = Field(default_factory=list)
+
+
+class SelfReportedPortrait(DTO):
+    directions: list[str] = Field(default_factory=list)
+    project_skills: list[str] = Field(default_factory=list)
+    verified_code_skills: list[str] = Field(default_factory=list)
+    memory_themes: list[str] = Field(default_factory=list)
+    project_count: int = 0
+
+
+class VerifiedPortrait(DTO):
+    has_samples: bool
+    status_label: str
+    interview_count: int = 0
+    average_score: int | None = None
+    passed_skills: list[str] = Field(default_factory=list)
+    mastered_spots_count: int = 0
+    unresolved_spots_count: int = 0
+
+
+class GrowthPortrait(DTO):
+    self_reported: SelfReportedPortrait
+    verified: VerifiedPortrait
+    evolutions: list[MemoryEvolution] = Field(default_factory=list)
+
+
 class CodeFact(DTO):
     project_id: UUID
     evidence: Evidence

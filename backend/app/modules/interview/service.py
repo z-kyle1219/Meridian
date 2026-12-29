@@ -11,7 +11,7 @@ from ...core import llm_gateway, redis_bus
 from ..persona import service as persona
 from ..persona.schemas import Evidence
 from ..resume import jd_service, service as resume
-from .schemas import Review, Session, Turn, TurnEvidence, Verdict
+from .schemas import Review, Session, SessionSummary, Turn, TurnEvidence, Verdict
 
 logger = logging.getLogger(__name__)
 
@@ -323,6 +323,53 @@ async def get_review(db, actor, session_id) -> Review:
         for turn in session.turns
     ]
     return Review(session_id=session.id, summary=session.summary or "", turns=turns)
+
+
+async def list_session_summaries(db, actor) -> list[SessionSummary]:
+    """Read-only summary of a user's mock interview sessions for activity & growth portrait."""
+    sessions = (
+        await db.execute(
+            text("""
+                SELECT id, session_mode, started_at, ended_at, overall_score
+                FROM mock_sessions
+                WHERE user_id=:uid
+                ORDER BY started_at DESC
+                LIMIT 200
+            """),
+            {"uid": actor.user_id},
+        )
+    ).mappings().all()
+    if not sessions:
+        return []
+    sids = [row["id"] for row in sessions]
+    passed_rows = (
+        await db.execute(
+            text("""
+                SELECT session_id, skill_topic
+                FROM interview_turns
+                WHERE session_id = ANY(CAST(:sids AS uuid[]))
+                  AND critic_verdict IS NOT NULL
+                  AND critic_verdict->>'result' = 'PASS'
+            """),
+            {"sids": sids},
+        )
+    ).all()
+    passed_by_sid: dict = {}
+    for sid, topic in passed_rows:
+        passed_by_sid.setdefault(sid, [])
+        if topic not in passed_by_sid[sid]:
+            passed_by_sid[sid].append(topic)
+    return [
+        SessionSummary(
+            id=row["id"],
+            session_mode=row["session_mode"],
+            started_at=row["started_at"],
+            ended_at=row["ended_at"],
+            overall_score=row["overall_score"],
+            passed_topics=passed_by_sid.get(row["id"], []),
+        )
+        for row in sessions
+    ]
 
 
 async def pending_reviews(db):

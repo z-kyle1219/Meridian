@@ -597,3 +597,58 @@ async def recall(
         )
     ).mappings().all()
     return [_row_to_memory(dict(r)) for r in rows]
+
+
+async def list_evolutions(db, user: Actor, limit: int = 10) -> list[dict[str, Any]]:
+    """Return superseded -> replacement memory chains for cognitive evolution recall."""
+    rows = (
+        await db.execute(
+            text("""
+                SELECT old.id AS old_id,
+                       old.content AS old_content,
+                       old.valid_from AS old_date,
+                       nxt.id AS new_id,
+                       nxt.content AS new_content,
+                       nxt.valid_from AS new_date,
+                       nxt.skill_tags AS skill_tags
+                FROM prep_memories old
+                JOIN prep_memories nxt
+                  ON nxt.user_id = old.user_id AND nxt.id = old.superseded_by
+                WHERE old.user_id = :uid
+                  AND old.confirmation_status = 'CONFIRMED'
+                  AND nxt.confirmation_status = 'CONFIRMED'
+                  AND NOT nxt.is_retracted
+                ORDER BY nxt.valid_from DESC, nxt.created_at DESC
+                LIMIT :limit
+            """),
+            {"uid": user.user_id, "limit": limit},
+        )
+    ).mappings().all()
+    return [dict(r) for r in rows]
+
+
+async def resolve_local_dates(db, tz_name: str, timestamps: list) -> tuple[Any, list]:
+    """Validate IANA timezone in PostgreSQL and convert timestamps to local dates."""
+    valid = await db.scalar(
+        text("SELECT name FROM pg_timezone_names WHERE name = :tz"),
+        {"tz": tz_name},
+    )
+    if not valid:
+        raise HTTPException(422, "无效的时区名称，请使用标准 IANA 时区（如 Asia/Shanghai）")
+    today_local = await db.scalar(
+        text("SELECT (now() AT TIME ZONE :tz)::date"),
+        {"tz": tz_name},
+    )
+    if not timestamps:
+        return today_local, []
+    converted = (
+        await db.execute(
+            text("""
+                SELECT (ts AT TIME ZONE :tz)::date
+                FROM unnest(CAST(:ts_arr AS timestamptz[])) WITH ORDINALITY AS u(ts, ord)
+                ORDER BY ord
+            """),
+            {"tz": tz_name, "ts_arr": timestamps},
+        )
+    ).scalars().all()
+    return today_local, list(converted)

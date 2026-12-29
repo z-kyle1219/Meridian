@@ -1,6 +1,7 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
@@ -9,6 +10,7 @@ from backend.app.core.auth import Actor
 from backend.app.core.database import create_pool, create_session_factory
 from backend.app.modules.persona import memories as memory_repo
 from backend.app.modules.persona.schemas import Evidence
+from backend.app.modules.resume import service as resume
 from backend.tests.test_persona import client, register
 
 
@@ -446,3 +448,180 @@ def test_memory_supersede_reject_preserves_old_and_retract_hides_from_recall(cli
     assert conf_retract.status_code == 200
     assert client.get("persona/memories", headers=headers).json() == []
     assert client.get("persona/memories", headers=headers, params={"q": "Raft"}).json() == []
+
+
+def test_activity_timezone_midnight_boundary_and_invalid_tz_422(client, monkeypatch):
+    _, headers = register(client)
+
+    async def empty_extract(_raw: str, _log_type: str | None = None):
+        return []
+
+    monkeypatch.setattr(llm_gateway, "extract_memories_from_log", empty_extract)
+
+    # 17:30 UTC on day D is 01:30 next day (D+1) in Asia/Shanghai (UTC+8)
+    utc_day = datetime.now(timezone.utc).date() - timedelta(days=2)
+    shanghai_day = utc_day + timedelta(days=1)
+    boundary_ts = datetime(utc_day.year, utc_day.month, utc_day.day, 17, 30, tzinfo=timezone.utc).isoformat()
+
+    created = client.post(
+        "persona/logs",
+        headers=headers,
+        json={"raw_content": "跨零点时区边界测试记录", "happened_at": boundary_ts},
+    )
+    assert created.status_code == 201
+
+    sh_res = client.get("persona/activity", headers=headers, params={"tz": "Asia/Shanghai", "days": 14})
+    assert sh_res.status_code == 200
+    sh_body = sh_res.json()
+    sh_map = {d["date"]: d for d in sh_body["daily"]}
+    assert sh_body["timezone"] == "Asia/Shanghai"
+    assert sh_body["total_logs"] == 1
+    assert sh_body["active_days"] == 1
+    assert sh_map[shanghai_day.isoformat()]["log_count"] == 1
+    assert sh_map[utc_day.isoformat()]["log_count"] == 0
+
+    utc_res = client.get("persona/activity", headers=headers, params={"tz": "UTC", "days": 14})
+    assert utc_res.status_code == 200
+    utc_map = {d["date"]: d for d in utc_res.json()["daily"]}
+    assert utc_map[utc_day.isoformat()]["log_count"] == 1
+    assert utc_map[shanghai_day.isoformat()]["log_count"] == 0
+
+    # Dirty inputs: invalid IANA timezone & out-of-range days
+    bad_tz = client.get("persona/activity", headers=headers, params={"tz": "Mars/Olympus"})
+    assert bad_tz.status_code == 422
+    assert "时区" in bad_tz.json()["message"]
+
+    bad_days = client.get("persona/activity", headers=headers, params={"tz": "UTC", "days": 2})
+    assert bad_days.status_code == 422
+
+
+def test_growth_portrait_self_vs_verified_empty_and_evolution_chain(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+    _, headers = register(client)
+
+    async def fake_extract(_raw: str, _log_type: str | None = None):
+        return [
+            {
+                "memory_type": "TECH_LEARNING",
+                "content": "还不熟悉 PostgreSQL 覆盖索引的回表代价",
+                "skill_tags": ["PostgreSQL", "索引"],
+                "evidence_weight": 0.8,
+                "temporal_mode": "ONGOING",
+            }
+        ]
+
+    async def broken_embed(_text: str) -> list[float]:
+        raise llm_gateway.LLMUnavailable("offline")
+
+    async def fake_interview_json(_prompt: str, payload: dict) -> dict:
+        if "answer" in payload:
+            return {
+                "result": "PASS",
+                "is_rote": False,
+                "score": 88,
+                "diagnosis": "方案清晰且给出量化指标",
+                "evidence": [],
+            }
+        return {"question": f"围绕「{payload['topic']}」，请结合项目说明关键取舍。"}
+
+    monkeypatch.setattr(llm_gateway, "extract_memories_from_log", fake_extract)
+    monkeypatch.setattr(llm_gateway, "embed_text", broken_embed)
+    monkeypatch.setattr(llm_gateway, "interview_json", fake_interview_json)
+
+    # 1. Confirm a manual project so self-reported skills are populated
+    proj = client.post(
+        "persona/projects",
+        headers=headers,
+        json={
+            "name": "Meridian 引擎",
+            "description": "异步后端与向量检索系统",
+            "tech_stack": ["FastAPI", "PostgreSQL"],
+            "actions": ["实现异步后端与向量检索系统"],
+        },
+    )
+    assert proj.status_code == 201
+    rev = client.get("persona", headers=headers).json()["revision"]
+    assert client.post(
+        "persona/decisions",
+        headers=headers,
+        json={"revision": rev, "decisions": [{"id": proj.json()["candidate"]["id"], "kind": "PROJECT", "action": "CONFIRM"}]},
+    ).status_code == 200
+
+    # 2. Create and confirm a memory
+    log_res = client.post("persona/logs", headers=headers, json={"raw_content": "记录索引盲点"})
+    assert log_res.status_code == 201
+    _poll_until(
+        lambda: b if (b := client.get(f"persona/logs/{log_res.json()['id']}", headers=headers).json())["extraction_status"] == "DONE" else None
+    )
+    q1 = client.get("persona/candidates", headers=headers).json()
+    mem_cand = next(c for c in q1["candidates"] if c["kind"] == "MEMORY")
+    assert client.post(
+        "persona/decisions",
+        headers=headers,
+        json={"revision": q1["revision"], "decisions": [{"id": mem_cand["id"], "kind": "MEMORY", "action": "CONFIRM"}]},
+    ).status_code == 200
+
+    # 3. Before any interview: verified portrait MUST honestly report "暂无实测"
+    empty_portrait = client.get("persona/portrait", headers=headers).json()
+    assert "FastAPI" in empty_portrait["self_reported"]["project_skills"]
+    assert "PostgreSQL" in empty_portrait["self_reported"]["project_skills"]
+    assert empty_portrait["verified"]["has_samples"] is False
+    assert empty_portrait["verified"]["status_label"] == "暂无实测"
+    assert empty_portrait["verified"]["average_score"] is None
+    assert empty_portrait["evolutions"] == []
+
+    # 4. Supersede the memory -> evolution chain appears in portrait
+    old_mem = client.get("persona/memories", headers=headers).json()[0]
+    prop = client.post(
+        f"persona/memories/{old_mem['id']}/changes",
+        headers=headers,
+        json={
+            "change_type": "SUPERSEDE",
+            "reason": "已用 EXPLAIN ANALYZE 实测覆盖索引",
+            "replacement": {
+                "memory_type": "TECH_LEARNING",
+                "content": "已掌握 PostgreSQL Index-Only Scan 与可见性映射机制",
+                "skill_tags": ["PostgreSQL", "索引优化"],
+            },
+        },
+    )
+    assert prop.status_code == 201
+    rev2 = client.get("persona", headers=headers).json()["revision"]
+    assert client.post(
+        "persona/decisions",
+        headers=headers,
+        json={"revision": rev2, "decisions": [{"id": prop.json()["id"], "kind": "MEMORY_CHANGE", "action": "CONFIRM"}]},
+    ).status_code == 200
+
+    evolved = client.get("persona/portrait", headers=headers).json()
+    assert len(evolved["evolutions"]) == 1
+    assert "还不熟悉" in evolved["evolutions"][0]["old_content"]
+    assert "Index-Only Scan" in evolved["evolutions"][0]["new_content"]
+
+    # 5. Complete one interview with PASS turn (score 88) -> verified portrait lights up
+    version = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert version.status_code == 201
+    sess = client.post(
+        "interviews",
+        headers=headers,
+        json={"session_mode": "BASELINE_AUDIT", "resume_version_id": version.json()["id"]},
+    )
+    assert sess.status_code == 201
+    sid = sess.json()["id"]
+    assert client.post(
+        f"interviews/{sid}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "我们在 Meridian 引擎里用异步连接池和联合覆盖索引将 P99 降到 18ms。"},
+    ).status_code == 202
+    _poll_until(
+        lambda: s if (s := client.get(f"interviews/{sid}", headers=headers).json())["turns"][0]["critic_verdict"] is not None else None
+    )
+    assert client.post(f"interviews/{sid}/end", headers=headers).status_code == 200
+
+    verified_portrait = client.get("persona/portrait", headers=headers).json()
+    assert verified_portrait["verified"]["has_samples"] is True
+    assert verified_portrait["verified"]["interview_count"] == 1
+    assert verified_portrait["verified"]["average_score"] == 88
+    assert verified_portrait["verified"]["status_label"] != "暂无实测"
+    assert len(verified_portrait["verified"]["passed_skills"]) >= 1

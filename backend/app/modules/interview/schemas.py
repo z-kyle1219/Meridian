@@ -71,3 +71,12 @@ class Review(DTO):
     session_id: UUID
     summary: str
     turns: list[TurnEvidence] = Field(default_factory=list)
+
+
+class SessionSummary(DTO):
+    id: UUID
+    session_mode: Literal["BASELINE_AUDIT", "JD_TARGETED"]
+    started_at: datetime
+    ended_at: datetime | None = None
+    overall_score: int | None = None
+    passed_topics: list[str] = Field(default_factory=list)
