@@ -30,7 +30,7 @@ export function AuthView({
           </p>
           <ul className="auth-pillars">
             <li>01 · 两轮对话与 PDF 导入，快速生成可验证项目卡片</li>
-            <li>02 · 紧凑母版/定制简历编排，支持锁定条目与中文 Typst PDF</li>
+            <li>02 · 紧凑母版与定制简历编排，支持锁定条目与 PDF 导出</li>
             <li>03 · 影子考官实时追问与异步盲区复盘，直击真实短板</li>
           </ul>
         </div>

@@ -1,4 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import {
+  IconCheck,
+  IconEdit,
+  IconPlus,
+  IconSend,
+  IconUpload,
+} from "../../components/ui/Icons";
 import { profileKeys, profileLabels, type ProfileDraft, type ProjectDraft } from "../../types/persona";
 import { chatPrompts } from "./draftUtils";
 import { ProfileInputs, ProjectInputs } from "./PersonaForms";
@@ -18,9 +25,16 @@ export function ProfileProjectsPage({
   const [manualProfile, setManualProfile] = useState<ProfileDraft>({});
   const [addingProject, setAddingProject] = useState(false);
   const [projectDraft, setProjectDraft] = useState<ProjectDraft>(() => persona.emptyProjectDraft());
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   const profile = persona.state?.profile;
   if (!profile) return <div className="empty-box">正在加载求职档案…</div>;
+
+  const filledKeys = profileKeys.filter(key => {
+    const value = profile[key];
+    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+  });
+  const missingKeys = profileKeys.filter(key => !filledKeys.includes(key));
 
   async function handleChatSubmit(e: FormEvent) {
     e.preventDefault();
@@ -60,26 +74,28 @@ export function ProfileProjectsPage({
 
   return (
     <div className="bento-grid">
-      {/* 左列：两轮建档对话 + PDF 简历导入 */}
+      {/* 左列（5/12）：两轮建档对话 + 紧凑 PDF 导入卡片 */}
       <div className="bento-col">
         <section className="bento-card">
           <div className="card-head">
             <h2>建档对话</h2>
-            <span className="pill is-mint">
+            <span className="pill is-mint mono">
               {persona.chatTurn <= 2 ? `第 ${persona.chatTurn} / 2 轮` : "可继续补充"}
             </span>
           </div>
-          <p>
-            用自然语言介绍你的背景与项目，AI 自动拆解为结构化候选并推送到右上角「待核对」抽屉。
+          <p style={{ fontSize: 13 }}>
+            用自然语言介绍你的背景与项目，AI 自动提取候选并推送至右上角「待核对」抽屉。
           </p>
 
           {persona.chatHistory.length > 0 && (
             <ol className="chat-log">
               {persona.chatHistory.map((entry, idx) => (
-                <li key={idx} className="chat-entry">
-                  <span className="chat-entry-prompt">{entry.prompt}</span>
-                  <div className="chat-entry-user">{entry.userText}</div>
-                  <span className="chat-entry-note">{entry.systemNote}</span>
+                <li key={idx} className="form-stack" style={{ gap: 8 }}>
+                  <div className="chat-entry">
+                    <span className="chat-entry-prompt">{entry.prompt}</span>
+                    <span className="chat-entry-note">{entry.systemNote}</span>
+                  </div>
+                  <div className="chat-entry-user-bubble">{entry.userText}</div>
                 </li>
               ))}
             </ol>
@@ -104,13 +120,14 @@ export function ProfileProjectsPage({
                 />
               </label>
               <div className="actions-row">
-                <button className="btn" disabled={persona.busy}>
-                  {persona.busy ? "AI 提取中…" : "发送并生成候选"}
+                <button className="btn btn-sm" disabled={persona.busy}>
+                  <span>{persona.busy ? "AI 提取中…" : "发送并提取"}</span>
+                  <IconSend size={14} className="icon-mint" />
                 </button>
                 {persona.chatTurn === 1 && (
                   <button
                     type="button"
-                    className="btn btn-ghost"
+                    className="btn btn-ghost btn-sm"
                     disabled={persona.busy}
                     onClick={() => persona.setChatTurn(2)}
                   >
@@ -123,14 +140,14 @@ export function ProfileProjectsPage({
             <div className="actions-row">
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-secondary btn-sm"
                 onClick={() => persona.setChatTurn(2)}
               >
-                继续对话补充项目
+                继续补充项目
               </button>
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="btn btn-ghost btn-sm"
                 onClick={() => {
                   persona.setChatTurn(1);
                   persona.setChatHistory([]);
@@ -142,14 +159,25 @@ export function ProfileProjectsPage({
           )}
         </section>
 
-        <section className="bento-card">
-          <div className="card-head">
-            <h2>导入简历 PDF</h2>
-            <span className="pill">文字版 &amp; 扫描件 OCR</span>
-          </div>
-          <label className="field">
-            选择本地 PDF 简历（自动解析档案与项目至待核对抽屉）
+        {/* 紧凑 PDF 简历导入卡片（对齐 Stitch） */}
+        <section className="form-stack" style={{ gap: 12 }}>
+          <div className="upload-drop-card">
+            <div className="actions-row" style={{ gap: 12, minWidth: 0 }}>
+              <div className="upload-icon-box">
+                <IconUpload size={18} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ fontSize: 14.5 }}>导入简历 PDF</h3>
+                <p style={{ fontSize: 12.5 }}>
+                  {persona.resumePreview
+                    ? `已解析：${persona.resumePreview.filename}`
+                    : "支持文字版 PDF 与扫描件视觉 OCR"}
+                </p>
+              </div>
+            </div>
             <input
+              ref={pdfInputRef}
+              className="sr-file-input"
               type="file"
               accept="application/pdf,.pdf"
               disabled={persona.busy}
@@ -159,15 +187,22 @@ export function ProfileProjectsPage({
                 void persona.uploadResume(file);
               }}
             />
-          </label>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={persona.busy}
+              onClick={() => pdfInputRef.current?.click()}
+            >
+              {persona.resumePreview ? "重新上传" : "选择 PDF"}
+            </button>
+          </div>
 
           {persona.resumePreview && (
-            <div className="form-stack">
+            <section className="bento-card">
               <div className="card-head">
-                <strong>
-                  {persona.resumePreview.filename}（
-                  {persona.resumePreview.usedOcr ? "视觉 OCR" : "文本直读"}）
-                </strong>
+                <h3>
+                  解析原文核对（{persona.resumePreview.usedOcr ? "视觉 OCR" : "文本直读"}）
+                </h3>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -177,7 +212,7 @@ export function ProfileProjectsPage({
                 </button>
               </div>
               <label className="field">
-                可编辑解析原文
+                如识别有误可直接修改后重新提取
                 <textarea
                   rows={5}
                   value={persona.resumePreview.text}
@@ -196,43 +231,62 @@ export function ProfileProjectsPage({
                   按修正原文重新提取
                 </button>
               </div>
-            </div>
+            </section>
           )}
         </section>
       </div>
 
-      {/* 右列：已确认档案 + 项目经历卡片与仓库绑定 */}
+      {/* 右列（7/12）：已确认档案摘要 + 结构化项目卡片 */}
       <div className="bento-col">
         <section className="bento-card">
           <div className="card-head">
-            <h2>已确认求职档案</h2>
             <div className="actions-row">
-              <span className="pill mono">v{profile.revision}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  if (!editingProfile) setManualProfile(persona.getProfileDraft());
-                  setEditingProfile(!editingProfile);
-                }}
-              >
-                {editingProfile ? "收起编辑" : "手填补充"}
-              </button>
+              <h2>已确认求职档案</h2>
+              {filledKeys.length > 0 && (
+                <span className="pill is-mint">
+                  <IconCheck size={12} />
+                  <span>v{profile.revision}</span>
+                </span>
+              )}
             </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                if (!editingProfile) setManualProfile(persona.getProfileDraft());
+                setEditingProfile(!editingProfile);
+              }}
+            >
+              <IconEdit size={13} />
+              <span>{editingProfile ? "收起编辑" : "编辑档案"}</span>
+            </button>
           </div>
 
-          <div className="profile-kv">
-            {profileKeys.map(key => {
-              const value = profile[key];
-              const display = Array.isArray(value) ? value.join("、") : value;
-              return (
-                <div className="profile-kv-item" key={key}>
-                  <span>{profileLabels[key]}</span>
-                  <strong>{display || "未填写"}</strong>
-                </div>
-              );
-            })}
-          </div>
+          {filledKeys.length === 0 ? (
+            <div className="empty-box">
+              尚未确认基础资料。你可以在左侧对话介绍自己、导入简历 PDF，或点击右上角「编辑档案」手动补充。
+            </div>
+          ) : (
+            <>
+              <div className="profile-kv">
+                {filledKeys.map(key => {
+                  const value = profile[key];
+                  const display = Array.isArray(value) ? value.join("、") : value;
+                  return (
+                    <div className="profile-kv-item" key={key}>
+                      <span>{profileLabels[key]}</span>
+                      <strong>{display}</strong>
+                    </div>
+                  );
+                })}
+              </div>
+              {missingKeys.length > 0 && !editingProfile && (
+                <p className="profile-missing-hint">
+                  待补充：{missingKeys.map(k => profileLabels[k]).join("、")}
+                </p>
+              )}
+            </>
+          )}
 
           {editingProfile && (
             <form className="form-stack" onSubmit={e => void handleManualProfile(e)}>
@@ -250,19 +304,23 @@ export function ProfileProjectsPage({
           )}
         </section>
 
-        <section className="bento-card" id="profile-projects">
-          <div className="card-head">
-            <h2>项目经历卡片 · {profile.projects.length}</h2>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setAddingProject(!addingProject)}
-            >
-              {addingProject ? "收起表单" : "+ 手动添加项目"}
-            </button>
+        <div className="section-bar" id="profile-projects">
+          <div className="actions-row">
+            <h2 style={{ fontSize: 16 }}>项目经历卡片</h2>
+            <span className="pill is-forest mono">{profile.projects.length}</span>
           </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setAddingProject(!addingProject)}
+          >
+            <IconPlus size={14} className="icon-mint-ink" />
+            <span>{addingProject ? "收起表单" : "添加项目"}</span>
+          </button>
+        </div>
 
-          {addingProject && (
+        {addingProject && (
+          <section className="bento-card">
             <form className="form-stack" onSubmit={e => void handleManualProject(e)}>
               <ProjectInputs
                 draft={projectDraft}
@@ -274,135 +332,131 @@ export function ProfileProjectsPage({
                 </button>
               </div>
             </form>
-          )}
+          </section>
+        )}
 
-          {profile.projects.length === 0 ? (
-            <div className="empty-box">
-              暂无已确认项目。通过左侧对话、导入 PDF 或手动添加项目后，点击右上角「待核对」确认即可生效。
-            </div>
-          ) : (
-            <div className="project-list">
-              {profile.projects.map(project => {
-                const repos = profile.project_repos.filter(r => r.project_id === project.id);
-                return (
-                  <article className="project-tile" key={project.id}>
-                    <div className="card-head">
-                      <h3>{project.name}</h3>
-                      {project.role && <span className="pill">{project.role}</span>}
-                    </div>
-                    {project.description && <p>{project.description}</p>}
-                    {project.tech_stack.length > 0 && (
-                      <ul className="chip-list">
-                        {project.tech_stack.map((tech, idx) => (
-                          <li key={idx} className="chip">
-                            {tech}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {project.actions.length > 0 && (
-                      <ul className="action-bullets">
-                        {project.actions.map((act, idx) => (
-                          <li key={idx}>{act}</li>
-                        ))}
-                      </ul>
-                    )}
-                    {Object.keys(project.metrics).length > 0 && (
-                      <dl className="metric-strip">
-                        {Object.entries(project.metrics).map(([k, v]) => (
-                          <div className="metric-pill" key={k}>
-                            <dt>{k}</dt>
-                            <dd>{v}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    )}
-
-                    <details className="repo-fold">
-                      <summary>+ 绑定代码仓库（GitHub 链接或 ZIP 源码包）</summary>
-                      <form
-                        className="form-stack"
-                        style={{ marginTop: 10 }}
-                        onSubmit={e => {
-                          e.preventDefault();
-                          void handleBindRepo(project.id, e.currentTarget);
-                        }}
-                      >
-                        <label className="field">
-                          GitHub 公开仓库地址
-                          <input
-                            name="github_url"
-                            type="url"
-                            placeholder="https://github.com/owner/repo"
-                          />
-                        </label>
-                        <label className="field">
-                          或上传本地 ZIP（≤20 MB）
-                          <input name="file" type="file" accept=".zip,application/zip" />
-                        </label>
-                        <div className="actions-row">
-                          <button className="btn btn-sm" disabled={persona.busy}>
-                            开始静态扫描
-                          </button>
+        {profile.projects.length === 0 ? (
+          <div className="empty-box">
+            暂无已确认项目。通过左侧对话、导入 PDF 或点击「添加项目」，确认后即可在此关联 GitHub / ZIP 仓库并用于简历和模拟面试。
+          </div>
+        ) : (
+          <div className="project-list">
+            {profile.projects.map(project => {
+              const repos = profile.project_repos.filter(r => r.project_id === project.id);
+              return (
+                <article className="bento-card" key={project.id}>
+                  <div className="card-head">
+                    <h3>{project.name}</h3>
+                    {project.role && <span className="pill">{project.role}</span>}
+                  </div>
+                  {project.description && <p style={{ fontSize: 13.5 }}>{project.description}</p>}
+                  {project.tech_stack.length > 0 && (
+                    <ul className="chip-list">
+                      {project.tech_stack.map((tech, idx) => (
+                        <li key={idx} className="chip">
+                          {tech}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {project.actions.length > 0 && (
+                    <ul className="action-bullets">
+                      {project.actions.map((act, idx) => (
+                        <li key={idx}>{act}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {Object.keys(project.metrics).length > 0 && (
+                    <dl className="metric-strip">
+                      {Object.entries(project.metrics).map(([k, v]) => (
+                        <div className="metric-pill" key={k}>
+                          <dt>{k}</dt>
+                          <dd>{v}</dd>
                         </div>
-                      </form>
-                    </details>
+                      ))}
+                    </dl>
+                  )}
 
-                    {repos.length > 0 && (
-                      <ul className="repo-status-list">
-                        {repos.map(repo => {
-                          const badge =
-                            repo.scan_status === "DONE"
-                              ? {
-                                  PENDING_USER: { text: "待核对", cls: "is-amber" },
-                                  CONFIRMED: { text: "✓ 已实证", cls: "is-mint" },
-                                  REJECTED: { text: "已拒绝", cls: "" },
-                                }[repo.confirmation_status]
-                              : {
-                                  PENDING: { text: "排队中…", cls: "" },
-                                  PROCESSING: { text: "扫描中…", cls: "is-amber" },
-                                  FAILED: { text: "未通过", cls: "is-rose" },
-                                }[repo.scan_status];
-                          return (
-                            <li key={repo.repo_id} className="repo-status-row">
-                              <div className="card-head">
-                                <code>{repo.repo_url}</code>
-                                <span
-                                  className={`pill ${badge.cls}`}
-                                  style={
+                  <details className="repo-fold">
+                    <summary>+ 关联 GitHub 仓库或本地 ZIP 静态扫描</summary>
+                    <form
+                      className="form-stack"
+                      style={{ marginTop: 10 }}
+                      onSubmit={e => {
+                        e.preventDefault();
+                        void handleBindRepo(project.id, e.currentTarget);
+                      }}
+                    >
+                      <label className="field">
+                        GitHub 公开仓库地址
+                        <input name="github_url" type="url" placeholder="https://github.com/owner/repo" />
+                      </label>
+                      <label className="field">
+                        或上传本地 ZIP（≤20 MB）
+                        <input name="file" type="file" accept=".zip,application/zip" />
+                      </label>
+                      <div className="actions-row">
+                        <button className="btn btn-sm" disabled={persona.busy}>
+                          开始静态扫描
+                        </button>
+                      </div>
+                    </form>
+                  </details>
+
+                  {repos.length > 0 && (
+                    <ul className="repo-status-list">
+                      {repos.map(repo => {
+                        const badge =
+                          repo.scan_status === "DONE"
+                            ? {
+                                PENDING_USER: { text: "待核对", cls: "is-amber" },
+                                CONFIRMED: { text: "已实证", cls: "is-mint" },
+                                REJECTED: { text: "已拒绝", cls: "" },
+                              }[repo.confirmation_status]
+                            : {
+                                PENDING: { text: "排队中…", cls: "" },
+                                PROCESSING: { text: "扫描中…", cls: "is-amber" },
+                                FAILED: { text: "未通过", cls: "is-rose" },
+                              }[repo.scan_status];
+                        return (
+                          <li key={repo.repo_id} className="repo-status-row">
+                            <div className="card-head">
+                              <code>{repo.repo_url}</code>
+                              <span
+                                className={`pill ${badge.cls}`}
+                                style={
+                                  repo.scan_status === "DONE" &&
+                                  repo.confirmation_status === "PENDING_USER"
+                                    ? { cursor: "pointer" }
+                                    : undefined
+                                }
+                                onClick={() => {
+                                  if (
                                     repo.scan_status === "DONE" &&
                                     repo.confirmation_status === "PENDING_USER"
-                                      ? { cursor: "pointer" }
-                                      : undefined
+                                  ) {
+                                    onOpenReview();
                                   }
-                                  onClick={() => {
-                                    if (
-                                      repo.scan_status === "DONE" &&
-                                      repo.confirmation_status === "PENDING_USER"
-                                    ) {
-                                      onOpenReview();
-                                    }
-                                  }}
-                                >
-                                  {badge.text}
-                                </span>
-                              </div>
-                              {repo.error?.message && (
-                                <p style={{ color: "var(--color-rose)", fontSize: 12 }}>
-                                  {repo.error.message}
-                                </p>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                                }}
+                              >
+                                {badge.text}
+                              </span>
+                            </div>
+                            {repo.error?.message && (
+                              <p style={{ color: "var(--color-rose)", fontSize: 12 }}>
+                                {repo.error.message}
+                              </p>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

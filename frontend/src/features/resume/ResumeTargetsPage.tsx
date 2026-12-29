@@ -1,4 +1,12 @@
 import { useState } from "react";
+import {
+  IconDownload,
+  IconEdit,
+  IconLock,
+  IconPlus,
+  IconTrash,
+  IconUnlock,
+} from "../../components/ui/Icons";
 import type { Project } from "../../types/persona";
 import type { ResumeItem } from "../../types/resume";
 import type { useResume } from "./useResume";
@@ -10,6 +18,14 @@ const sectionLabels: Record<string, string> = {
   education: "教育背景",
   projects: "项目经历",
   campus: "校园经历",
+};
+
+const statusLabels: Record<string, string> = {
+  SAVED: "已收藏",
+  APPLIED: "已投递",
+  INTERVIEWING: "面试中",
+  REJECTED: "未通过",
+  OFFER: "已拿 Offer",
 };
 
 const sectionOrder = ["header", "education", "projects", "campus"];
@@ -66,69 +82,20 @@ export function ResumeTargetsPage({
         </div>
       )}
 
-      <div className="bento-grid">
-        {/* 左列：紧凑母版/定制简历编排 */}
-        <section className="bento-card">
-          <div className="card-head">
-            <div>
-              <h2>母版与定制简历</h2>
-              {(directions.length > 0 || projects.some(p => p.tech_stack.length > 0)) && (
-                <p style={{ fontSize: 12.5, marginTop: 2 }}>
-                  建议方向：
-                  {directions.length
-                    ? directions.join("、")
-                    : [...new Set(projects.flatMap(p => p.tech_stack))]
-                        .slice(0, 5)
-                        .map(t => `${t} 相关开发`)
-                        .join("、")}
-                </p>
-              )}
-            </div>
-            {resume.version && (
-              <span className={`pill mono ${resume.version.page_count > 1 ? "is-amber" : "is-mint"}`}>
-                PDF {resume.version.page_count} 页{resume.version.page_count > 1 ? " · 已跨页" : ""}
-              </span>
-            )}
-          </div>
-
-          {projects.length > 0 && (
-            <div className="form-stack" style={{ gap: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-subink)" }}>
-                纳入生成的项目
-              </span>
-              <div className="project-toggle-strip">
-                {projects.map(project => {
-                  const checked = !resume.excluded.includes(project.id);
-                  return (
-                    <label
-                      key={project.id}
-                      className={`toggle-chip ${checked ? "is-checked" : ""}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={resume.busy}
-                        onChange={e => resume.toggleProjectIncluded(project.id, e.target.checked)}
-                      />
-                      <span>{project.name}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="actions-row">
-            <button
-              type="button"
-              className="btn btn-mint"
-              disabled={resume.busy || resume.dirty}
-              onClick={() => void resume.generateMaster()}
-            >
-              {resume.version ? "重新生成母版" : "生成母版简历"}
-            </button>
-            {resume.version && (
-              <>
+      <div className="bento-grid is-resume">
+        {/* 主区（8/12）：悬浮版本栏 + 紧凑分组条目 */}
+        <div className="bento-col" style={{ gap: 16 }}>
+          <div className="toolbar-card">
+            <div className="actions-row">
+              <button
+                type="button"
+                className="btn btn-mint btn-sm"
+                disabled={resume.busy || resume.dirty}
+                onClick={() => void resume.generateMaster()}
+              >
+                {resume.version ? "重新生成母版" : "生成母版简历"}
+              </button>
+              {resume.version && (
                 <select
                   className="compact-select"
                   aria-label="历史版本"
@@ -149,119 +116,190 @@ export function ResumeTargetsPage({
                     </option>
                   ))}
                 </select>
+              )}
+              {resume.dirty && (
                 <button
                   type="button"
-                  className="btn btn-secondary"
+                  className="btn btn-sm"
+                  disabled={resume.busy}
+                  onClick={() => {
+                    setEditingItemId(null);
+                    void resume.saveNewVersion();
+                  }}
+                >
+                  保存为新版本
+                </button>
+              )}
+            </div>
+
+            {resume.version && (
+              <div className="actions-row">
+                <span className={`pill mono ${resume.version.page_count > 1 ? "is-amber" : ""}`}>
+                  第 {resume.version.page_count} 页 · A4{resume.version.page_count > 1 ? " · 已跨页" : ""}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
                   disabled={resume.busy}
                   onClick={() => resume.version && void resume.downloadPdf(resume.version.id)}
                 >
-                  下载 PDF
+                  <IconDownload size={14} className="icon-mint" />
+                  <span>下载 PDF</span>
                 </button>
-              </>
-            )}
-            {resume.dirty && (
-              <button
-                type="button"
-                className="btn"
-                disabled={resume.busy}
-                onClick={() => {
-                  setEditingItemId(null);
-                  void resume.saveNewVersion();
-                }}
-              >
-                保存为新版本
-              </button>
+              </div>
             )}
           </div>
 
-          {!resume.version ? (
-            <div className="empty-box">
-              尚未生成母版简历。确认基础资料与项目经历后，点击上方「生成母版简历」即可开始紧凑编排并导出中文 Typst PDF。
-            </div>
-          ) : (
-            <div className="form-stack">
-              {orderedSections.map(sec => {
-                const groupItems = grouped.get(sec) ?? [];
-                return (
-                  <div className="bullet-group" key={sec}>
-                    <span className="bullet-group-title">
-                      {sectionLabels[sec] ?? "其他条目"}（{groupItems.length}）
-                    </span>
-                    {groupItems.map(item => {
-                      const isEditing = editingItemId === item.item_id;
+          <section className="bento-card">
+            {(directions.length > 0 || projects.length > 0) && (
+              <div className="form-stack" style={{ gap: 10 }}>
+                {directions.length > 0 && (
+                  <p style={{ fontSize: 12.5 }}>建议求职方向：{directions.join("、")}</p>
+                )}
+                {projects.length > 0 && (
+                  <div className="project-toggle-strip" aria-label="纳入生成的项目">
+                    {projects.map(project => {
+                      const checked = !resume.excluded.includes(project.id);
                       return (
-                        <div
-                          key={item.item_id}
-                          className={`bullet-row ${item.is_locked ? "is-locked" : ""}`}
+                        <label
+                          key={project.id}
+                          className={`toggle-chip ${checked ? "is-checked" : ""}`}
                         >
-                          <div className="bullet-row-top">
-                            <div className="bullet-text">{item.text}</div>
-                            <div className="bullet-tools">
-                              <button
-                                type="button"
-                                className={`icon-btn ${item.is_locked ? "is-locked" : ""}`}
-                                disabled={resume.busy}
-                                onClick={() => {
-                                  if (!item.is_locked && isEditing) setEditingItemId(null);
-                                  resume.toggleLock(item);
-                                }}
-                                title={item.is_locked ? "已锁定，重生成时保留" : "锁定条目"}
-                              >
-                                {item.is_locked ? "已锁" : "锁定"}
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                disabled={resume.busy || item.is_locked}
-                                onClick={() => setEditingItemId(isEditing ? null : item.item_id)}
-                              >
-                                {isEditing ? "收起" : "编辑"}
-                              </button>
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                disabled={resume.busy || item.is_locked || resume.items.length === 1}
-                                onClick={() => resume.removeItem(item.item_id)}
-                              >
-                                移除
-                              </button>
-                            </div>
-                          </div>
-                          {isEditing && !item.is_locked && (
-                            <label className="field">
-                              <textarea
-                                rows={3}
-                                maxLength={24000}
-                                value={item.text}
-                                onChange={e => resume.editItem(item.item_id, { text: e.target.value })}
-                              />
-                            </label>
-                          )}
-                        </div>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={resume.busy}
+                            onChange={e => resume.toggleProjectIncluded(project.id, e.target.checked)}
+                          />
+                          <span>{project.name}</span>
+                        </label>
                       );
                     })}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                )}
+              </div>
+            )}
 
-        {/* 右列：目标岗位 JD 与定制匹配 */}
-        <section className="bento-card">
-          <div className="card-head">
-            <h2>目标岗位 · {resume.jds.length}</h2>
+            {!resume.version ? (
+              <div className="empty-box">
+                尚未生成母版简历。确认项目经历后，点击上方「生成母版简历」即可进行紧凑条目编排并导出中文 Typst PDF。
+              </div>
+            ) : (
+              <div className="form-stack" style={{ gap: 18 }}>
+                {orderedSections.map(sec => {
+                  const groupItems = grouped.get(sec) ?? [];
+                  return (
+                    <div className="bullet-group" key={sec}>
+                      <div
+                        className="card-head"
+                        style={{ paddingBottom: 6, borderBottom: "1px solid var(--border-hairline)" }}
+                      >
+                        <span className="bullet-group-title">
+                          {sectionLabels[sec] ?? "其他条目"}
+                        </span>
+                        <span className="mono" style={{ fontSize: 12, color: "var(--text-subink)" }}>
+                          {groupItems.length} 条目
+                        </span>
+                      </div>
+
+                      {groupItems.map(item => {
+                        const isEditing = editingItemId === item.item_id;
+                        return (
+                          <div
+                            key={item.item_id}
+                            className={`bullet-row ${item.is_locked ? "is-locked" : ""} ${isEditing ? "is-editing" : ""}`}
+                          >
+                            <div className="bullet-row-top">
+                              <div
+                                className="bullet-text"
+                                title={item.is_locked ? "已锁定，解锁后可编辑" : "点击编辑此条目"}
+                                onClick={() => {
+                                  if (!item.is_locked && !resume.busy) {
+                                    setEditingItemId(isEditing ? null : item.item_id);
+                                  }
+                                }}
+                              >
+                                {item.text}
+                              </div>
+                              {item.is_locked && <span className="bullet-lock-dot">已锁</span>}
+                              <div className="bullet-tools">
+                                <button
+                                  type="button"
+                                  className={`micro-icon-btn ${item.is_locked ? "is-locked" : ""}`}
+                                  disabled={resume.busy}
+                                  onClick={() => {
+                                    if (!item.is_locked && isEditing) setEditingItemId(null);
+                                    resume.toggleLock(item);
+                                  }}
+                                  title={item.is_locked ? "解锁条目" : "锁定条目（重生成时保留）"}
+                                  aria-label={item.is_locked ? "解锁条目" : "锁定条目"}
+                                >
+                                  {item.is_locked ? <IconLock size={14} /> : <IconUnlock size={14} />}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="micro-icon-btn"
+                                  disabled={resume.busy || item.is_locked}
+                                  onClick={() => setEditingItemId(isEditing ? null : item.item_id)}
+                                  title={isEditing ? "收起编辑" : "编辑条目"}
+                                  aria-label={isEditing ? "收起编辑" : "编辑条目"}
+                                >
+                                  <IconEdit size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="micro-icon-btn is-danger"
+                                  disabled={resume.busy || item.is_locked || resume.items.length === 1}
+                                  onClick={() => resume.removeItem(item.item_id)}
+                                  title="移除条目"
+                                  aria-label="移除条目"
+                                >
+                                  <IconTrash size={14} />
+                                </button>
+                              </div>
+                            </div>
+                            {isEditing && !item.is_locked && (
+                              <label className="field">
+                                <textarea
+                                  rows={3}
+                                  maxLength={24000}
+                                  value={item.text}
+                                  onChange={e =>
+                                    resume.editItem(item.item_id, { text: e.target.value })
+                                  }
+                                />
+                              </label>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* 右列（4/12）：目标岗位 JD 卡片 */}
+        <aside className="bento-col" style={{ gap: 14 }}>
+          <div className="section-bar">
+            <div className="actions-row">
+              <h2 style={{ fontSize: 16 }}>目标岗位</h2>
+              <span className="pill is-forest mono">{resume.jds.length}</span>
+            </div>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => setAddingJD(!addingJD)}
             >
-              {addingJD ? "收起导入" : "+ 添加目标岗位"}
+              <IconPlus size={14} className="icon-mint-ink" />
+              <span>{addingJD ? "收起" : "导入 JD"}</span>
             </button>
           </div>
 
           {addingJD && (
-            <div className="form-stack">
+            <section className="bento-card">
               <div className="form-grid-2">
                 <label className="field">
                   公司
@@ -304,11 +342,11 @@ export function ResumeTargetsPage({
                   }}
                 />
               </label>
-            </div>
+            </section>
           )}
 
           {resume.preview && (
-            <div className="candidate-tile">
+            <section className="bento-card">
               <div className="card-head">
                 <h3>核对解析要求 · {resume.preview.job_title}</h3>
                 <button
@@ -325,7 +363,9 @@ export function ResumeTargetsPage({
                   <input
                     value={resume.preview.company_name ?? ""}
                     onChange={e =>
-                      resume.setPreview(curr => (curr ? { ...curr, company_name: e.target.value } : curr))
+                      resume.setPreview(curr =>
+                        curr ? { ...curr, company_name: e.target.value } : curr
+                      )
                     }
                   />
                 </label>
@@ -369,80 +409,121 @@ export function ResumeTargetsPage({
               >
                 确认保存岗位
               </button>
-            </div>
+            </section>
           )}
 
           {resume.jds.length === 0 ? (
             <div className="empty-box">
-              暂无目标岗位。点击右上角「+ 添加目标岗位」粘贴 JD 或上传截图，即可一键生成定制简历并测算技能缺口。
+              暂无目标岗位。点击「导入 JD」粘贴职位描述或上传截图，即可一键生成定制简历并测算缺口。
             </div>
           ) : (
-            <div className="form-stack">
-              {resume.jds.map(jd => {
-                const isTailoredActive =
-                  resume.version?.resume_type === "TAILORED" && resume.version.target_jd_id === jd.id;
-                return (
-                  <article className="jd-tile" key={jd.id}>
+            resume.jds.map(jd => {
+              const isTailoredActive =
+                resume.version?.resume_type === "TAILORED" && resume.version.target_jd_id === jd.id;
+              const req = jd.parsed_requirements;
+              const previewTags = [...req.required, ...req.focus];
+              return (
+                <article className="bento-card" style={{ padding: 16, gap: 12 }} key={jd.id}>
+                  <div className="form-stack" style={{ gap: 4 }}>
                     <div className="card-head">
-                      <h3>
-                        {jd.company_name ? `${jd.company_name} · ` : ""}
-                        {jd.job_title}
-                      </h3>
+                      <span className="pill">
+                        {jd.company_name || "目标公司"} · {jd.source_type === "SCREENSHOT" ? "截图 JD" : "文本 JD"}
+                      </span>
                       {isTailoredActive && (
                         <span className="pill is-mint mono">
-                          匹配参考分 {resume.version?.match_score ?? 0}
+                          匹配 {resume.version?.match_score ?? 0}%
                         </span>
                       )}
                     </div>
-                    <div className="actions-row">
-                      <select
-                        className="compact-select"
-                        aria-label="投递状态"
-                        value={jd.application_status}
-                        onChange={e => void resume.updateJDStatus(jd.id, e.target.value)}
-                      >
-                        {["SAVED", "APPLIED", "INTERVIEWING", "REJECTED", "OFFER"].map(status => (
-                          <option key={status} value={status}>
-                            {status}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={!resume.masterId || resume.busy || resume.dirty}
-                        onClick={() => void resume.tailorForJD(jd)}
-                      >
-                        生成定制简历
-                      </button>
+                    <h3 className="jd-full-title">{jd.job_title}</h3>
+                  </div>
+
+                  {previewTags.length > 0 && (
+                    <ul className="jd-summary-points" aria-label="核心岗位要求">
+                      {previewTags.slice(0, 3).map((point, idx) => (
+                        <li key={`${point}-${idx}`}>{point}</li>
+                      ))}
+                      {previewTags.length > 3 && (
+                        <li className="jd-summary-more">另有 {previewTags.length - 3} 项要求</li>
+                      )}
+                    </ul>
+                  )}
+
+                  <details className="repo-fold">
+                    <summary>查看完整岗位要求与 JD 原文</summary>
+                    <div className="jd-detail-box">
+                      {req.required.length > 0 && (
+                        <div>
+                          <strong>必需条件：</strong>
+                          <span>{req.required.join("、")}</span>
+                        </div>
+                      )}
+                      {req.focus.length > 0 && (
+                        <div>
+                          <strong>岗位重点：</strong>
+                          <span>{req.focus.join("、")}</span>
+                        </div>
+                      )}
+                      {req.preferred.length > 0 && (
+                        <div>
+                          <strong>加分条件：</strong>
+                          <span>{req.preferred.join("、")}</span>
+                        </div>
+                      )}
+                      <div className="jd-raw-excerpt">{jd.raw_text}</div>
                     </div>
-                    {isTailoredActive && resume.version && (
-                      <>
-                        {resume.version.gaps.length > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            style={{ justifySelf: "start" }}
-                            onClick={onGoToProjects}
-                          >
-                            去「档案与项目」补录缺失经历 →
-                          </button>
-                        )}
-                        {resume.version.risks.length > 0 && (
-                          <ul className="jd-risks">
-                            {resume.version.risks.map(risk => (
-                              <li key={risk}>{risk}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+                  </details>
+
+                  <div className="actions-row">
+                    <select
+                      className="compact-select"
+                      aria-label="投递状态"
+                      value={jd.application_status}
+                      onChange={e => void resume.updateJDStatus(jd.id, e.target.value)}
+                    >
+                      {(["SAVED", "APPLIED", "INTERVIEWING", "REJECTED", "OFFER"] as const).map(
+                        status => (
+                          <option key={status} value={status}>
+                            {statusLabels[status]}
+                          </option>
+                        )
+                      )}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={!resume.masterId || resume.busy || resume.dirty}
+                      onClick={() => void resume.tailorForJD(jd)}
+                    >
+                      生成定制简历
+                    </button>
+                  </div>
+                  {isTailoredActive && resume.version && (
+                    <>
+                      {resume.version.gaps.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ justifySelf: "start" }}
+                          onClick={onGoToProjects}
+                        >
+                          去补录缺失经历 →
+                        </button>
+                      )}
+                      {resume.version.risks.length > 0 && (
+                        <ul className="jd-risks">
+                          {resume.version.risks.map(risk => (
+                            <li key={risk}>{risk}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  )}
+                </article>
+              );
+            })
           )}
-        </section>
+        </aside>
       </div>
     </div>
   );

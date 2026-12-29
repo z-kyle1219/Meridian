@@ -1,6 +1,8 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
+import { IconCheck, IconClose } from "../../components/ui/Icons";
 import {
   profileKeys,
+  profileLabels,
   sourceLabels,
   type Candidate,
   type CandidateDraft,
@@ -8,6 +10,16 @@ import {
 } from "../../types/persona";
 import { candidateToDraft } from "./draftUtils";
 import { ProfileInputs, ProjectInputs, RepoSummaryBody } from "./PersonaForms";
+
+function summarizeProfile(payload: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const key of profileKeys) {
+    const val = payload[key];
+    if (Array.isArray(val) && val.length > 0) parts.push(`${profileLabels[key]}：${val.join("、")}`);
+    else if (typeof val === "string" && val.trim()) parts.push(`${profileLabels[key]}：${val}`);
+  }
+  return parts.join(" · ") || "基础档案更新";
+}
 
 export function ReviewDrawer({
   open,
@@ -30,11 +42,16 @@ export function ReviewDrawer({
   onConfirmAllFresh: () => void;
   onResubmitStale: (item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" }>) => void;
 }) {
+  const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
   if (!open) return null;
 
   const freshCount = queue.candidates.filter(
     c => c.base_revision === null || c.base_revision === queue.revision
   ).length;
+
+  function toggleEdit(id: string) {
+    setEditingIds(prev => ({ ...prev, [id]: !prev[id] }));
+  }
 
   return (
     <div
@@ -49,62 +66,69 @@ export function ReviewDrawer({
       <section className="drawer-panel">
         <header className="drawer-head">
           <div>
-            <h2>待核对更新 · {queue.candidates.length}</h2>
-            <p style={{ fontSize: 12.5 }}>所有 AI 提取结果均需你确认后才写入正式画像</p>
+            <div className="actions-row">
+              <h2 className="mono">待核对更新 · {queue.candidates.length}</h2>
+              {queue.candidates.length > 0 && <span className="pill is-amber">待确认</span>}
+            </div>
+            <p style={{ fontSize: 12.5, marginTop: 4 }}>
+              所有候选更新需经本人确认后，才会写入求职档案与简历事实库
+            </p>
           </div>
-          <div className="actions-row">
-            {freshCount > 1 && (
-              <button
-                type="button"
-                className="btn btn-mint btn-sm"
-                disabled={busy}
-                onClick={onConfirmAllFresh}
-              >
-                全部确认（{freshCount}）
-              </button>
-            )}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-              关闭
-            </button>
-          </div>
+          <button
+            type="button"
+            className="micro-icon-btn"
+            onClick={onClose}
+            aria-label="关闭抽屉"
+            title="关闭"
+          >
+            <IconClose size={16} />
+          </button>
         </header>
 
         <div className="drawer-body">
           {queue.candidates.length === 0 ? (
             <div className="empty-box">
-              当前没有待核对项。在「档案与项目」对话/上传 PDF、扫描代码仓库，或在「模拟面试」结束复盘后，新候选会立刻在这里亮起。
+              当前没有待核对项。在「档案与项目」对话或导入 PDF、扫描仓库，或在「模拟面试」结束复盘后，新候选会在这里亮起。
             </div>
           ) : (
             queue.candidates.map(item => {
+              const isEditing = Boolean(editingIds[item.id]);
+
               if (item.kind === "REPO_SCAN") {
                 return (
                   <article className="candidate-tile" key={item.id}>
                     <div className="card-head">
-                      <h3>{item.payload.project_name} · 仓库代码体检</h3>
-                      <span className="pill is-mint">{sourceLabels.REPO_SCAN}</span>
+                      <span className="pill is-mint">仓库静态扫描</span>
+                      <span className="mono" style={{ fontSize: 12, color: "var(--text-subink)" }}>
+                        {sourceLabels.REPO_SCAN}
+                      </span>
                     </div>
-                    <p style={{ fontSize: 12.5 }}>
-                      来源：<code>{item.payload.repo_url}</code>
-                    </p>
+                    <div>
+                      <h3 style={{ fontSize: 15 }}>{item.payload.project_name} · 代码实证摘要</h3>
+                      <p style={{ fontSize: 12.5, marginTop: 4 }}>
+                        来源：<code>{item.payload.repo_url}</code>
+                      </p>
+                    </div>
                     <RepoSummaryBody summary={item.payload.summary} skeleton={item.payload.ast_skeleton} />
-                    <div className="actions-row">
+                    <footer className="candidate-footer">
                       <button
                         type="button"
-                        className="btn btn-mint btn-sm"
-                        disabled={busy}
-                        onClick={() => onDecideSingle(item, "CONFIRM")}
-                      >
-                        确认纳入代码实证
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
+                        className="btn btn-ghost btn-sm"
                         disabled={busy}
                         onClick={() => onDecideSingle(item, "REJECT")}
                       >
                         拒绝
                       </button>
-                    </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy}
+                        onClick={() => onDecideSingle(item, "CONFIRM")}
+                      >
+                        <IconCheck size={14} className="icon-mint" />
+                        <span>确认入库</span>
+                      </button>
+                    </footer>
                   </article>
                 );
               }
@@ -137,64 +161,88 @@ export function ReviewDrawer({
                     }}
                   >
                     <div className="card-head">
-                      <h3>知识盲区 · 严重度 {spot.severity}/5</h3>
-                      <span className="pill is-amber">{sourceLabels.INTERVIEW_REVIEW}</span>
+                      <span className="pill is-amber">面试知识盲区 · 严重度 {spot.severity}/5</span>
+                      <span className="mono" style={{ fontSize: 12, color: "var(--text-subink)" }}>
+                        {sourceLabels.INTERVIEW_REVIEW}
+                      </span>
                     </div>
-                    <p style={{ fontSize: 12.5 }}>原回答摘录：{item.payload.failure_quote}</p>
-                    <div className="form-grid-2">
-                      <label className="field">
-                        盲区考点
-                        <input
-                          value={spot.skill_tag}
-                          maxLength={120}
-                          onChange={e => updateSpot({ skill_tag: e.target.value })}
-                        />
-                      </label>
-                      <label className="field">
-                        严重度（1–5）
-                        <select
-                          value={spot.severity}
-                          onChange={e => updateSpot({ severity: e.target.value })}
-                        >
-                          {["5", "4", "3", "2", "1"].map(lv => (
-                            <option key={lv} value={lv}>
-                              {lv}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                    <label className="field">
-                      预期标准
-                      <textarea
-                        rows={2}
-                        value={spot.expected_standard}
-                        maxLength={1000}
-                        onChange={e => updateSpot({ expected_standard: e.target.value })}
-                      />
-                    </label>
-                    <label className="field">
-                      改进动作
-                      <textarea
-                        rows={2}
-                        value={spot.action_item}
-                        maxLength={1000}
-                        onChange={e => updateSpot({ action_item: e.target.value })}
-                      />
-                    </label>
-                    <div className="actions-row">
-                      <button className="btn btn-mint btn-sm" disabled={busy}>
-                        确认纳入盲区
-                      </button>
+
+                    {!isEditing ? (
+                      <div className="form-stack" style={{ gap: 6 }}>
+                        <h3 style={{ fontSize: 15 }}>{spot.skill_tag}</h3>
+                        <p style={{ fontSize: 12.5 }}>{spot.expected_standard}</p>
+                        <p style={{ fontSize: 12, color: "var(--text-subink)" }}>
+                          改进建议：{spot.action_item}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="form-stack">
+                        <div className="form-grid-2">
+                          <label className="field">
+                            盲区考点
+                            <input
+                              value={spot.skill_tag}
+                              maxLength={120}
+                              onChange={e => updateSpot({ skill_tag: e.target.value })}
+                            />
+                          </label>
+                          <label className="field">
+                            严重度（1–5）
+                            <select
+                              value={spot.severity}
+                              onChange={e => updateSpot({ severity: e.target.value })}
+                            >
+                              {["5", "4", "3", "2", "1"].map(lv => (
+                                <option key={lv} value={lv}>
+                                  {lv}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                        <label className="field">
+                          预期标准
+                          <textarea
+                            rows={2}
+                            value={spot.expected_standard}
+                            maxLength={1000}
+                            onChange={e => updateSpot({ expected_standard: e.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          改进动作
+                          <textarea
+                            rows={2}
+                            value={spot.action_item}
+                            maxLength={1000}
+                            onChange={e => updateSpot({ action_item: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    <footer className="candidate-footer">
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        className="btn btn-ghost btn-sm"
                         disabled={busy}
                         onClick={() => onDecideSingle(item, "REJECT")}
                       >
                         拒绝
                       </button>
-                    </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={busy}
+                        onClick={() => toggleEdit(item.id)}
+                      >
+                        {isEditing ? "收起" : "修改"}
+                      </button>
+                      <button className="btn btn-sm" disabled={busy}>
+                        <IconCheck size={14} className="icon-mint" />
+                        <span>确认入库</span>
+                      </button>
+                    </footer>
                   </form>
                 );
               }
@@ -214,54 +262,68 @@ export function ReviewDrawer({
                   }}
                 >
                   <div className="card-head">
-                    <h3>{item.kind === "PROJECT" ? "项目经历候选" : "基础档案候选"}</h3>
-                    <span className="pill">{sourceText}</span>
+                    <span className={`pill ${item.kind === "PROJECT" ? "is-forest" : "is-mint"}`}>
+                      {item.kind === "PROJECT" ? "项目经历" : "基础档案"}
+                    </span>
+                    <span className="mono" style={{ fontSize: 12, color: "var(--text-subink)" }}>
+                      {sourceText}
+                    </span>
                   </div>
+
                   {stale && (
                     <div className="stale-banner">
-                      档案版本已更新（基于 v{item.base_revision}，当前 v{queue.revision}），请先重新提交同步。
+                      档案版本已推进（基于 v{item.base_revision}，当前 v{queue.revision}），点击下方按钮同步后确认。
                     </div>
                   )}
-                  {draft.kind === "PROFILE" ? (
-                    <>
-                      <ProfileInputs
-                        draft={draft.fields}
-                        visibleKeys={
-                          draft.expanded
-                            ? profileKeys
-                            : profileKeys.filter(
-                                k => k in item.payload || Boolean(draft.fields[k]?.trim())
-                              )
-                        }
-                        onChange={(key, value) =>
-                          setDrafts(prev => ({
-                            ...prev,
-                            [item.id]: {
-                              kind: "PROFILE",
-                              expanded: draft.expanded,
-                              fields: { ...draft.fields, [key]: value },
-                            },
-                          }))
-                        }
-                      />
-                      {!draft.expanded &&
-                        profileKeys.some(
-                          k => !(k in item.payload) && !Boolean(draft.fields[k]?.trim())
-                        ) && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() =>
-                              setDrafts(prev => ({
-                                ...prev,
-                                [item.id]: { ...draft, expanded: true },
-                              }))
-                            }
-                          >
-                            + 补填其他字段
-                          </button>
+
+                  {!isEditing ? (
+                    item.kind === "PROJECT" ? (
+                      <div className="form-stack" style={{ gap: 8 }}>
+                        <div className="card-head">
+                          <h3 style={{ fontSize: 15 }}>
+                            {draft.kind === "PROJECT" ? draft.project.name || item.payload.name : item.payload.name}
+                          </h3>
+                          {(draft.kind === "PROJECT" ? draft.project.role : item.payload.role) && (
+                            <span className="pill">
+                              {draft.kind === "PROJECT" ? draft.project.role : item.payload.role}
+                            </span>
+                          )}
+                        </div>
+                        <p style={{ fontSize: 12.5 }}>
+                          {(draft.kind === "PROJECT" ? draft.project.description : item.payload.description) ||
+                            "点击「修改」可完善角色、技术栈、核心动作与量化指标。"}
+                        </p>
+                        {item.payload.tech_stack.length > 0 && (
+                          <ul className="chip-list">
+                            {item.payload.tech_stack.slice(0, 6).map((tech, idx) => (
+                              <li key={idx} className="chip">
+                                {tech}
+                              </li>
+                            ))}
+                          </ul>
                         )}
-                    </>
+                      </div>
+                    ) : (
+                      <div className="form-stack" style={{ gap: 6 }}>
+                        <h3 style={{ fontSize: 15 }}>更新个人基础资料</h3>
+                        <p style={{ fontSize: 12.5 }}>{summarizeProfile(item.payload)}</p>
+                      </div>
+                    )
+                  ) : draft.kind === "PROFILE" ? (
+                    <ProfileInputs
+                      draft={draft.fields}
+                      visibleKeys={profileKeys}
+                      onChange={(key, value) =>
+                        setDrafts(prev => ({
+                          ...prev,
+                          [item.id]: {
+                            kind: "PROFILE",
+                            expanded: true,
+                            fields: { ...draft.fields, [key]: value },
+                          },
+                        }))
+                      }
+                    />
                   ) : draft.kind === "PROJECT" ? (
                     <ProjectInputs
                       draft={draft.project}
@@ -276,24 +338,50 @@ export function ReviewDrawer({
                       }
                     />
                   ) : null}
-                  <div className="actions-row">
-                    <button className="btn btn-mint btn-sm" disabled={busy}>
-                      {stale ? "重新提交为最新候选" : "确认入库"}
-                    </button>
+
+                  <footer className="candidate-footer">
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="btn btn-ghost btn-sm"
                       disabled={busy}
                       onClick={() => onDecideSingle(item, "REJECT")}
                     >
                       拒绝
                     </button>
-                  </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy}
+                      onClick={() => toggleEdit(item.id)}
+                    >
+                      {isEditing ? "收起" : "修改"}
+                    </button>
+                    <button className="btn btn-sm" disabled={busy}>
+                      <IconCheck size={14} className="icon-mint" />
+                      <span>{stale ? "同步为最新候选" : "确认入库"}</span>
+                    </button>
+                  </footer>
                 </form>
               );
             })
           )}
         </div>
+
+        <footer className="drawer-footer">
+          <span className="mono" style={{ fontSize: 12.5, color: "var(--text-subink)" }}>
+            共 {queue.candidates.length} 项候选等待核对
+          </span>
+          {freshCount > 0 && (
+            <button
+              type="button"
+              className="btn btn-mint btn-sm"
+              disabled={busy}
+              onClick={onConfirmAllFresh}
+            >
+              全部确认入库（{freshCount}）
+            </button>
+          )}
+        </footer>
       </section>
     </div>
   );

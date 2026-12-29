@@ -50,13 +50,20 @@ function AuthenticatedWorkspace({
   const pendingCount = persona.state?.queue.candidates.length ?? 0;
   const profileRevision = persona.state?.profile.revision ?? 0;
 
+  function switchRoom(next: WorkspaceRoom) {
+    setRoom(next);
+    persona.setMessage("");
+    persona.setError("");
+  }
+
   return (
     <>
       <AppShell
         room={room}
-        onSelectRoom={setRoom}
+        onSelectRoom={switchRoom}
         pendingCount={pendingCount}
         profileRevision={profileRevision}
+        reviewOpen={reviewOpen}
         onOpenReview={() => setReviewOpen(true)}
         onLogout={onLogout}
       >
