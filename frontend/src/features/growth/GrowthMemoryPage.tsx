@@ -9,6 +9,7 @@ import {
   type PrepLog,
 } from "../../types/persona";
 import type { JD } from "../../types/resume";
+import { GrowthPortraitPanel } from "./GrowthPortraitPanel";
 import type { useGrowth } from "./useGrowth";
 
 type GrowthController = ReturnType<typeof useGrowth>;
@@ -92,6 +93,8 @@ export function GrowthMemoryPage({
           </button>
         </div>
       )}
+
+      <GrowthPortraitPanel activity={growth.activity} portrait={growth.portrait} />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* 左列（7/12）：一句话微日记输入 + 备考时间轴 */}

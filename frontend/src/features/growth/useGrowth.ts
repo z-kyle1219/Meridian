@@ -1,10 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import * as personaApi from "../../api/persona";
-import type { LogType, Memory, MemoryType, PrepLog } from "../../types/persona";
+import type {
+  ActivitySummary,
+  GrowthPortrait,
+  LogType,
+  Memory,
+  MemoryType,
+  PrepLog,
+} from "../../types/persona";
+
+function detectTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai";
+  } catch {
+    return "Asia/Shanghai";
+  }
+}
 
 export function useGrowth(token: string, onQueueChanged?: () => void) {
   const [logs, setLogs] = useState<PrepLog[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [activity, setActivity] = useState<ActivitySummary>();
+  const [portrait, setPortrait] = useState<GrowthPortrait>();
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -13,12 +30,17 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
   const refresh = useCallback(
     async (searchOverride?: string) => {
       const q = searchOverride !== undefined ? searchOverride : query;
-      const [logRows, memRows] = await Promise.all([
+      const tz = detectTimezone();
+      const [logRows, memRows, actSummary, growthPortrait] = await Promise.all([
         personaApi.listPrepLogs(token),
         personaApi.listMemories(token, q),
+        personaApi.fetchActivity(token, tz, 84),
+        personaApi.fetchGrowthPortrait(token),
       ]);
       setLogs(logRows);
       setMemories(memRows);
+      setActivity(actSummary);
+      setPortrait(growthPortrait);
     },
     [token, query]
   );
@@ -74,6 +96,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
       });
       setLogs(prev => [created, ...prev]);
       setNotice("已记录微日记，AI 正在后台抽取长期记忆候选。");
+      void refresh();
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -149,6 +172,8 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
   return {
     logs,
     memories,
+    activity,
+    portrait,
     query,
     busy,
     error,

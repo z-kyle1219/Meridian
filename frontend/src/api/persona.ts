@@ -1,8 +1,10 @@
 import { apiFetch, request } from "./client";
 import type {
+  ActivitySummary,
   BaseProfile,
   BlindSpotPayload,
   Candidate,
+  GrowthPortrait,
   IntakeResponse,
   LogType,
   Memory,
@@ -152,4 +154,15 @@ export async function proposeMemoryChange(
     ...(payload.reason?.trim() ? { reason: payload.reason.trim() } : {}),
     ...(payload.replacement ? { replacement: payload.replacement } : {}),
   });
+}
+
+export async function fetchActivity(token: string, tz: string, days = 84) {
+  return request<ActivitySummary>(
+    `persona/activity?tz=${encodeURIComponent(tz)}&days=${days}`,
+    token
+  );
+}
+
+export async function fetchGrowthPortrait(token: string) {
+  return request<GrowthPortrait>("persona/portrait", token);
 }

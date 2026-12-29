@@ -99,6 +99,56 @@ export type Memory = {
   created_at: string;
 };
 
+export type ActivityDay = {
+  date: string;
+  log_count: number;
+  interview_count: number;
+  memory_count: number;
+  total: number;
+  highlights: string[];
+};
+
+export type ActivitySummary = {
+  timezone: string;
+  days: number;
+  streak_days: number;
+  active_days: number;
+  total_logs: number;
+  total_interviews: number;
+  total_memories: number;
+  daily: ActivityDay[];
+};
+
+export type MemoryEvolution = {
+  old_id: string;
+  old_content: string;
+  old_date: string;
+  new_id: string;
+  new_content: string;
+  new_date: string;
+  skill_tags: string[];
+};
+
+export type GrowthPortrait = {
+  self_reported: {
+    directions: string[];
+    project_skills: string[];
+    verified_code_skills: string[];
+    memory_themes: string[];
+    project_count: number;
+  };
+  verified: {
+    has_samples: boolean;
+    status_label: string;
+    interview_count: number;
+    average_score: number | null;
+    passed_skills: string[];
+    mastered_spots_count: number;
+    unresolved_spots_count: number;
+  };
+  evolutions: MemoryEvolution[];
+};
+
 export type Evidence = {
   source_type: SourceType;
   source_id: string;
