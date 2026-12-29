@@ -9,6 +9,7 @@
 | 模块边界、交付切片与资源红线 | [docs/01_architecture_and_phases.md](docs/01_architecture_and_phases.md) | 规划任务、新增模块/依赖、跨模块调用前 |
 | PostgreSQL 表结构、锁顺序与迁移规则 | [docs/02_database_schema.md](docs/02_database_schema.md) | 编写 SQL、Repository、确认事务或 Alembic 迁移前 |
 | DTO 签名、HTTP 路由与面试状态机契约 | [docs/03_api_and_dto_contracts.md](docs/03_api_and_dto_contracts.md) | 定义 Pydantic Schema、路由、前端 TS 类型或异步任务前 |
+| 前端五层架构、视觉系统与交互流规范 | [docs/04_frontend_architecture_and_design.md](docs/04_frontend_architecture_and_design.md) | 调整页面布局、样式变量、新增前端组件/Hook/API 客户端前 |
 | 测试分层设计与各阶段闭环验收判据 | [testing/TEST_PLAN.md](testing/TEST_PLAN.md) | 开始任一切片开发前（确认预期闭环行为） |
 | 测试编写红线、命令模板与落盘规范 | [testing/TESTING_GUIDE.md](testing/TESTING_GUIDE.md) | 编写或运行测试、执行真依赖冒烟前 |
 | 当前所处切片与最近一次验收快照 | [testing/TEST_STATUS.md](testing/TEST_STATUS.md) | 每次会话开始时读取；每次验收完成后**整表覆盖更新** |
