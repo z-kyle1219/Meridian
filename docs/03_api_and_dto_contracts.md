@@ -10,13 +10,13 @@
 |---|---|
 | Evidence | source_type str，source_id Id，item_key str，同一来源内稳定 |
 | Project | id Id，name str，role str?，description str，tech_stack list[str]，actions list[str]，metrics dict[str,str] |
-| Profile | revision int，school、major、grade 各 str? 最长 64，github_url HttpUrl?，city str?，target_directions list[str]，campus_experiences list[str]，projects list[Project] |
+| Profile | revision int，school、major、grade 各 str? 最长 64，github_url HttpUrl?，city str?，bio str?（最长 240），target_directions list[str]，campus_experiences list[str]，projects list[Project] |
 | Candidate | id Id，kind Literal，evidence Evidence，payload 按 kind 判别，confirmation_status 枚举，base_revision int? |
 | Decision | kind，id Id，action CONFIRM 或 REJECT，edited_payload 可选且仅确认时允许，禁止改归属和来源 |
 | Spot | id Id，skill_tag str，severity int 1 至 5，status，expected_standard str，action_item str，evidence Evidence |
 | Context | profile Profile，spots list[Spot]，code list[CodeFact]，Phase 2 增 memories list[Memory] |
 | CodeFact / Memory | 共同含 evidence Evidence、content str、skill_tags list[str]，代码另含 project_id Id，记忆另含 evidence_weight Decimal |
-| JD | id Id，job_title str，company_name str?，raw_text str，required、preferred、focus 各 list[str] |
+| JD | id Id，job_title str，company_name str?，raw_text str，required、preferred、focus 各 list[str]，application_status str，created_at ts，updated_at ts |
 | Bullet | item_id Id，text str，source_type str，source_id Id，is_locked bool=false |
 | Resume | id Id，resume_type，parent_version_id Id?，target_jd_id Id?，items list[Bullet]，match_score int?，gaps、risks 各 list[str] |
 | Verdict | result PASS、INTERCEPT、SKIP，is_rote bool，diagnosis str，evidence list[Evidence]，score int 0 至 100 或空 |
@@ -62,7 +62,11 @@ Candidate 的 kind 对应 profile_changes.kind 或 REPO_SCAN、BLIND_SPOT、MEMO
 | POST /interviews/{id}/end | → ended_at、extraction_status，可重复调用 |
 | GET /interviews/{id}/events | → text/event-stream |
 
-Phase 2 新增 `POST /persona/logs`（raw_content、log_type?、related_jd_id?、happened_at?），`GET /persona/logs`、`GET /persona/logs/{id}` 返回时间轴与抽取状态。`GET /persona/memories` 读取有效记忆，`POST /persona/memories/{id}/changes` 提议撤回或替代。`POST /persona/spots/{id}/verify` 提议 VERIFYING，确认后通过原开场接口传 REGRESSION_DRILL 与 spot_ids，简历可空。`GET /persona/activity` 接收时区与日期范围，返回日聚合。
+Phase 2 新增：
+- 成长记录：`POST /persona/logs`（raw_content、log_type?、mood_tag?、related_jd_id?、happened_at?、is_pinned?），`GET /persona/logs`、`GET /persona/logs/{id}` 返回成长时间轴、置顶标记与抽取状态；`PATCH /persona/logs/{id}` 编辑原文、分类、心情、发生时间或置顶标记（不重复触发 AI 抽取，非本人返回 404）；`DELETE /persona/logs/{id}` 删除记录并清理关联未确认候选，保留已确认长期记忆（非本人返回 404）。
+- 记忆与去任务化直生效：`GET /persona/memories` 读取有效记忆，`POST /persona/memories/{id}/changes` 提议撤回或替代。手填档案（`POST /persona/intake` 手填模式）、手填项目（`POST /persona/projects`）与手动修改记忆（`POST /persona/memories/{id}/changes`）支持可选参数 `auto_confirm: bool = false`：默认 `false` 保持待确认行为；前端用户亲手提交时传 `true`，在同一数据库事务内写入审计轨迹、更新正式记录、重算快照并递增 `revision`。
+- 聚合视图与历史面试：`GET /persona/activity` 接收时区与日期范围返回日聚合；`GET /persona/portrait` 返回自述/实测成长画像与认知演进；`GET /interviews` 返回当前用户的历史模拟面试摘要列表（session_id、session_mode、target_jd_id、overall_score、summary、started_at、ended_at），供成长时间轴聚合与面试回看。
+- 盲区复测（Slice P2-3）：`POST /persona/spots/{id}/verify` 提议 VERIFYING，确认后通过原开场接口传 REGRESSION_DRILL 与 spot_ids，简历可空。
 
 Phase 3 增加 `POST /persona/transcriptions` 音频转待核对文本，`GET /resumes/{id}/diff?base_id=…` 返回按 item_id 对齐的差异。多语言扫描及一页渲染沿用现有接口。
 
