@@ -11,6 +11,8 @@ export function MockInterviewPage({
   version,
   jds,
   spots,
+  busyVerify,
+  onVerifySpot,
   onOpenReview,
   onGoToResume,
 }: {
@@ -18,11 +20,32 @@ export function MockInterviewPage({
   version?: ResumeVersion;
   jds: JD[];
   spots: Spot[];
+  busyVerify: boolean;
+  onVerifySpot: (spotId: string) => void;
   onOpenReview: () => void;
   onGoToResume: () => void;
 }) {
+  const [mode, setMode] = useState<"BASELINE_AUDIT" | "JD_TARGETED" | "REGRESSION_DRILL">(
+    "BASELINE_AUDIT"
+  );
   const [selectedJd, setSelectedJd] = useState("");
+  const [selectedSpotIds, setSelectedSpotIds] = useState<string[]>([]);
   const [answer, setAnswer] = useState("");
+
+  const verifyingSpots = spots.filter(s => s.status === "VERIFYING");
+  const activeSelectedSpotIds = selectedSpotIds.filter(id =>
+    verifyingSpots.some(s => s.id === id)
+  );
+  const effectiveDrillSpotIds =
+    activeSelectedSpotIds.length > 0
+      ? activeSelectedSpotIds
+      : verifyingSpots.slice(0, 2).map(s => s.id);
+
+  function toggleSpotSelection(spotId: string) {
+    setSelectedSpotIds(prev =>
+      prev.includes(spotId) ? prev.filter(id => id !== spotId) : [...prev, spotId].slice(0, 4)
+    );
+  }
 
   const session = interview.session;
   const currentTurn =
@@ -46,23 +69,38 @@ export function MockInterviewPage({
                 <div className="mode-tabs" role="tablist" aria-label="面试模式">
                   <button
                     type="button"
-                    className={`mode-tab ${selectedJd === "" ? "is-active" : ""}`}
-                    onClick={() => setSelectedJd("")}
+                    className={`mode-tab ${mode === "BASELINE_AUDIT" ? "is-active" : ""}`}
+                    onClick={() => {
+                      setMode("BASELINE_AUDIT");
+                      setSelectedJd("");
+                    }}
                   >
                     摸底面
                   </button>
                   <button
                     type="button"
-                    className={`mode-tab ${selectedJd !== "" ? "is-active" : ""}`}
+                    className={`mode-tab ${mode === "JD_TARGETED" ? "is-active" : ""}`}
                     disabled={jds.length === 0}
                     onClick={() => {
-                      if (jds[0]) setSelectedJd(jds[0].id);
+                      setMode("JD_TARGETED");
+                      if (!selectedJd && jds[0]) setSelectedJd(jds[0].id);
                     }}
                   >
                     岗位面
                   </button>
+                  <button
+                    type="button"
+                    className={`mode-tab ${mode === "REGRESSION_DRILL" ? "is-active" : ""}`}
+                    disabled={verifyingSpots.length === 0}
+                    onClick={() => {
+                      setMode("REGRESSION_DRILL");
+                      setSelectedJd("");
+                    }}
+                  >
+                    盲区复测{verifyingSpots.length > 0 ? ` (${verifyingSpots.length})` : ""}
+                  </button>
                 </div>
-                {selectedJd !== "" && (
+                {mode === "JD_TARGETED" && (
                   <select
                     className="compact-select"
                     aria-label="选择目标岗位"
@@ -81,6 +119,7 @@ export function MockInterviewPage({
             ) : (
               currentTurn && (
                 <span className="pill is-mint mono">
+                  {session?.session_mode === "REGRESSION_DRILL" ? "盲区复测 · " : ""}
                   考点：{currentTurn.skill_topic} · 深度 {currentTurn.probe_depth}/3
                 </span>
               )
@@ -89,12 +128,30 @@ export function MockInterviewPage({
 
           <div className="actions-row">
             {!interview.id ? (
-              version ? (
+              mode === "REGRESSION_DRILL" ? (
+                <button
+                  type="button"
+                  className="btn btn-mint btn-sm"
+                  disabled={interview.busy || effectiveDrillSpotIds.length === 0}
+                  onClick={() =>
+                    void interview.startRegressionDrill(
+                      effectiveDrillSpotIds,
+                      version?.id ?? null
+                    )
+                  }
+                >
+                  {interview.busy
+                    ? "考官出题中…"
+                    : `开启盲区复测（${effectiveDrillSpotIds.length} 项）`}
+                </button>
+              ) : version ? (
                 <button
                   type="button"
                   className="btn btn-mint btn-sm"
                   disabled={interview.busy}
-                  onClick={() => void interview.start(version.id, selectedJd)}
+                  onClick={() =>
+                    void interview.start(version.id, mode === "JD_TARGETED" ? selectedJd : "")
+                  }
                 >
                   {interview.busy ? "考官出题中…" : "使用当前简历开场"}
                 </button>
@@ -291,18 +348,56 @@ export function MockInterviewPage({
             暂无已确认盲区。完成面试并在右上角「待核对」抽屉确认后，将在此归档并在下场面试中优先考察。
           </div>
         ) : (
-          spots.map(spot => (
-            <article className="bento-card" style={{ padding: 16, gap: 8 }} key={spot.id}>
-              <div className="card-head">
-                <span className="pill mono">{spot.skill_tag}</span>
-                <span className={`pill mono ${spot.severity >= 4 ? "is-amber" : ""}`}>
-                  严重度 {spot.severity}/5
-                </span>
-              </div>
-              <p style={{ fontSize: 13, color: "var(--text-ink)" }}>{spot.expected_standard}</p>
-              <p style={{ fontSize: 12.5 }}>改进动作：{spot.action_item}</p>
-            </article>
-          ))
+          spots.map(spot => {
+            const isVerifying = spot.status === "VERIFYING";
+            const isMastered = spot.status === "MASTERED";
+            const checked = effectiveDrillSpotIds.includes(spot.id);
+            return (
+              <article className="bento-card" style={{ padding: 16, gap: 8 }} key={spot.id}>
+                <div className="card-head">
+                  <div className="actions-row" style={{ gap: 6 }}>
+                    {isVerifying && (
+                      <input
+                        type="checkbox"
+                        aria-label={`选择复测盲区 ${spot.skill_tag}`}
+                        checked={checked}
+                        onChange={() => toggleSpotSelection(spot.id)}
+                      />
+                    )}
+                    <span className="pill mono">{spot.skill_tag}</span>
+                  </div>
+                  <div className="actions-row" style={{ gap: 6 }}>
+                    <span
+                      className={`pill mono ${
+                        isMastered ? "is-mint" : isVerifying ? "is-amber" : ""
+                      }`}
+                    >
+                      {isMastered ? "已掌握" : isVerifying ? "复测中" : `严重度 ${spot.severity}/5`}
+                    </span>
+                  </div>
+                </div>
+                <p style={{ fontSize: 13, color: "var(--text-ink)" }}>{spot.expected_standard}</p>
+                <p style={{ fontSize: 12.5 }}>改进动作：{spot.action_item}</p>
+                {spot.status === "UNRESOLVED" && (
+                  <div className="actions-row" style={{ justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busyVerify}
+                      onClick={() => onVerifySpot(spot.id)}
+                    >
+                      申请复测
+                    </button>
+                  </div>
+                )}
+                {isMastered && spot.resolution_note && (
+                  <p style={{ fontSize: 12, color: "var(--color-mint-ink)" }}>
+                    已掌握依据：{spot.resolution_note}
+                  </p>
+                )}
+              </article>
+            );
+          })
         )}
       </aside>
     </div>

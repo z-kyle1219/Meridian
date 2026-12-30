@@ -44,7 +44,11 @@ export function usePersona(token: string) {
     setCandidateDrafts(prev => {
       const next: Record<string, CandidateDraft> = {};
       for (const item of data.queue.candidates) {
-        if (item.kind !== "REPO_SCAN" && item.kind !== "MEMORY_CHANGE") {
+        if (
+          item.kind !== "REPO_SCAN" &&
+          item.kind !== "MEMORY_CHANGE" &&
+          item.kind !== "SPOT_UPDATE"
+        ) {
           next[item.id] = prev[item.id] ?? candidateToDraft(item);
         }
       }
@@ -221,7 +225,8 @@ export function usePersona(token: string) {
               kind: item.kind,
               action: "CONFIRM",
               ...(item.kind !== "REPO_SCAN" &&
-                item.kind !== "MEMORY_CHANGE" && {
+                item.kind !== "MEMORY_CHANGE" &&
+                item.kind !== "SPOT_UPDATE" && {
                   edited_payload: buildEditedPayload(item, candidateDrafts),
                 }),
             };
@@ -237,7 +242,9 @@ export function usePersona(token: string) {
                 ? "长期记忆已确认入库，可在「成长画像与记忆」查看"
                 : item.kind === "MEMORY_CHANGE"
                   ? "长期记忆变更已确认生效"
-                  : item.kind === "PROJECT"
+                  : item.kind === "SPOT_UPDATE"
+                    ? "盲区复测状态已确认更新"
+                    : item.kind === "PROJECT"
                     ? "项目卡片已确认写入正式档案"
                     : "基础档案已确认更新"
       );
@@ -248,7 +255,7 @@ export function usePersona(token: string) {
   async function confirmAllFresh() {
     if (!state) return;
     const fresh = state.queue.candidates.filter(
-      c => c.base_revision === null || c.base_revision === state.queue.revision
+      c => c.kind === "SPOT_UPDATE" || c.base_revision === null || c.base_revision === state.queue.revision
     );
     if (!fresh.length) return;
     await runAction(async () => {
@@ -257,7 +264,8 @@ export function usePersona(token: string) {
         kind: item.kind,
         action: "CONFIRM",
         ...(item.kind !== "REPO_SCAN" &&
-          item.kind !== "MEMORY_CHANGE" && {
+          item.kind !== "MEMORY_CHANGE" &&
+          item.kind !== "SPOT_UPDATE" && {
             edited_payload: buildEditedPayload(item, candidateDrafts),
           }),
       }));
@@ -268,7 +276,10 @@ export function usePersona(token: string) {
   }
 
   async function resubmitStaleCandidate(
-    item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" | "MEMORY_CHANGE" }>
+    item: Exclude<
+      Candidate,
+      { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" | "MEMORY_CHANGE" | "SPOT_UPDATE" }
+    >
   ) {
     if (!state) return;
     await runAction(async () => {
@@ -282,6 +293,14 @@ export function usePersona(token: string) {
         await personaApi.submitProfileIntake(token, edited as ReturnType<typeof draftToProfileFields>);
       }
       setMessage("已替换为最新版本的待核对候选，请点击确认更新。");
+      await refresh();
+    });
+  }
+
+  async function requestSpotVerify(spotId: string, note?: string) {
+    await runAction(async () => {
+      await personaApi.proposeSpotVerify(token, spotId, note);
+      setMessage("已提交盲区复测申请，请在右上角「待核对」抽屉确认进入复测。");
       await refresh();
     });
   }
@@ -308,6 +327,7 @@ export function usePersona(token: string) {
     submitManualProfile,
     submitManualProject,
     bindRepo,
+    requestSpotVerify,
     decideSingle,
     confirmAllFresh,
     resubmitStaleCandidate,

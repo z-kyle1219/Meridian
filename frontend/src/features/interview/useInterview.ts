@@ -121,6 +121,17 @@ export function useInterview(token: string, onReviewReady?: () => void) {
     );
   }
 
+  async function startRegressionDrill(spotIds: string[], resumeVersionId?: string | null) {
+    return run(() =>
+      interviewApi.startInterview(token, {
+        session_mode: "REGRESSION_DRILL",
+        resume_version_id: resumeVersionId ?? null,
+        target_jd_id: null,
+        spot_ids: spotIds,
+      })
+    );
+  }
+
   async function submitAnswer(turnIndex: number, rawAnswer: string) {
     const value = rawAnswer.trim();
     if (!value || !id) return false;
@@ -161,6 +172,7 @@ export function useInterview(token: string, onReviewReady?: () => void) {
     busy,
     error,
     start,
+    startRegressionDrill,
     submitAnswer,
     retryEvaluation,
     reconnect,

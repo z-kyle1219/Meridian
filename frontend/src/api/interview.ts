@@ -1,15 +1,21 @@
 import { apiFetch, request } from "./client";
-import type { InterviewSession } from "../types/interview";
+import type { InterviewSession, SessionMode } from "../types/interview";
 
 export async function startInterview(
   token: string,
   payload: {
-    session_mode: "BASELINE_AUDIT" | "JD_TARGETED";
-    resume_version_id: string;
+    session_mode: SessionMode;
+    resume_version_id: string | null;
     target_jd_id: string | null;
+    spot_ids?: string[];
   }
 ) {
-  return request<InterviewSession>("interviews", token, payload);
+  return request<InterviewSession>("interviews", token, {
+    session_mode: payload.session_mode,
+    resume_version_id: payload.resume_version_id,
+    target_jd_id: payload.target_jd_id,
+    ...(payload.spot_ids && payload.spot_ids.length > 0 ? { spot_ids: payload.spot_ids } : {}),
+  });
 }
 
 export async function getInterview(token: string, sessionId: string) {

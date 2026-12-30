@@ -123,6 +123,8 @@ function AuthenticatedWorkspace({
             version={resume.version}
             jds={resume.jds}
             spots={persona.state?.spots ?? []}
+            busyVerify={persona.busy}
+            onVerifySpot={spotId => void persona.requestSpotVerify(spotId)}
             onOpenReview={() => setReviewOpen(true)}
             onGoToResume={() => setRoom("resume")}
           />
@@ -146,7 +148,13 @@ function AuthenticatedWorkspace({
           busy={persona.busy}
           onDecideSingle={(item, action) =>
             void persona.decideSingle(item, action).then(() => {
-              if (item.kind === "MEMORY" || item.kind === "MEMORY_CHANGE") void growth.refresh();
+              if (
+                item.kind === "MEMORY" ||
+                item.kind === "MEMORY_CHANGE" ||
+                item.kind === "SPOT_UPDATE"
+              ) {
+                void growth.refresh();
+              }
             })
           }
           onConfirmAllFresh={() =>

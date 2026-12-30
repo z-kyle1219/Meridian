@@ -156,6 +156,14 @@ export async function proposeMemoryChange(
   });
 }
 
+export async function proposeSpotVerify(token: string, spotId: string, note?: string) {
+  return request<Candidate>(
+    `persona/spots/${spotId}/verify`,
+    token,
+    note?.trim() ? { note: note.trim() } : {}
+  );
+}
+
 export async function fetchActivity(token: string, tz: string, days = 84) {
   return request<ActivitySummary>(
     `persona/activity?tz=${encodeURIComponent(tz)}&days=${days}`,

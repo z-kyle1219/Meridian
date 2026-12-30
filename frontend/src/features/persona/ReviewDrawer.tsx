@@ -43,14 +43,17 @@ export function ReviewDrawer({
   onDecideSingle: (item: Candidate, action: "CONFIRM" | "REJECT") => void;
   onConfirmAllFresh: () => void;
   onResubmitStale: (
-    item: Exclude<Candidate, { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" | "MEMORY_CHANGE" }>
+    item: Exclude<
+      Candidate,
+      { kind: "REPO_SCAN" | "BLIND_SPOT" | "MEMORY" | "MEMORY_CHANGE" | "SPOT_UPDATE" }
+    >
   ) => void;
 }) {
   const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
   if (!open) return null;
 
   const freshCount = queue.candidates.filter(
-    c => c.base_revision === null || c.base_revision === queue.revision
+    c => c.kind === "SPOT_UPDATE" || c.base_revision === null || c.base_revision === queue.revision
   ).length;
 
   function toggleEdit(id: string) {
@@ -131,6 +134,56 @@ export function ReviewDrawer({
                       >
                         <IconCheck size={14} className="icon-mint" />
                         <span>确认入库</span>
+                      </button>
+                    </footer>
+                  </article>
+                );
+              }
+
+              if (item.kind === "SPOT_UPDATE") {
+                const isMaster = item.payload.target_status === "MASTERED";
+                return (
+                  <article className="candidate-tile" key={item.id}>
+                    <div className="card-head">
+                      <span className={`pill ${isMaster ? "is-mint" : "is-amber"}`}>
+                        {isMaster ? "复测通过 · 标记已掌握" : "申请盲区复测"}
+                      </span>
+                      <span className="mono" style={{ fontSize: 12, color: "var(--text-subink)" }}>
+                        {sourceLabels[item.evidence.source_type] ?? item.evidence.source_type}
+                      </span>
+                    </div>
+                    <div className="form-stack" style={{ gap: 6 }}>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="px-2 py-0.5 rounded-full bg-sage font-mono text-ink">
+                          {item.payload.skill_tag}
+                        </span>
+                        <span className="font-mono text-subink">
+                          {item.payload.from_status} → {item.payload.target_status}
+                        </span>
+                      </div>
+                      {item.payload.note && (
+                        <p style={{ fontSize: 12.5, color: "var(--text-ink)" }}>
+                          {item.payload.note}
+                        </p>
+                      )}
+                    </div>
+                    <footer className="candidate-footer">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busy}
+                        onClick={() => onDecideSingle(item, "REJECT")}
+                      >
+                        拒绝
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy}
+                        onClick={() => onDecideSingle(item, "CONFIRM")}
+                      >
+                        <IconCheck size={14} className="icon-mint" />
+                        <span>{isMaster ? "确认已掌握" : "确认进入复测"}</span>
                       </button>
                     </footer>
                   </article>

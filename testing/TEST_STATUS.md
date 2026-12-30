@@ -8,10 +8,10 @@
 
 | 维度 | 当前状态 |
 |---|---|
-| 所属阶段 | `Phase 2` 长期记忆、微日记与成长画像（推进中） |
-| 当前所处切片 | `Slice P2-4` 跨时区日聚合热力图、自述 vs 实测成长画像与认知演进回忆（PASS） |
-| 下一目标切片 | `Slice P2-3` 盲区专项复测闭环（`POST /persona/spots/{id}/verify` → `VERIFYING` → `REGRESSION_DRILL` → `MASTERED`） |
-| 数据库 Alembic Head | `0012_memory_embed_changes`（Slice P2-4 无新增迁移） |
+| 所属阶段 | `Phase 2` 长期记忆、微日记、成长画像与盲区专项复测（**全量 4 个切片 PASS**） |
+| 当前所处切片 | `Slice P2-3` 盲区专项复测闭环（`POST /persona/spots/{id}/verify` → `VERIFYING` → `REGRESSION_DRILL` → `MASTERED`）（PASS） |
+| 下一目标阶段 | `Phase 3` 排版与高级交互（多语言 Tree-sitter 扫描、Typst 一页自适应、逐条 Diff 采纳、语音转写核对） |
+| 数据库 Alembic Head | `0013_regression_drill` |
 
 ---
 
@@ -19,10 +19,10 @@
 
 | 层级与门禁项 | 执行状态 | 结果摘要 | 原始输出文件（本地 `testing/runs/`） |
 |---|---|---|---|
-| **迁移校验** · Alembic 单 Head 校验 | PASS | 独立测试库 `meridian_test` 确认单 Head `0012_memory_embed_changes (head)`（本切片无 DDL 迁移变更；上一迁移 `0012_memory_embed_changes → 0011_prep_logs_and_memories → 0012_memory_embed_changes` 已通过） | `testing/runs/latest-alembic.log` |
-| **L1 + L2** · Pytest 全量契约集 | PASS | `39 passed, 2 skipped in 35.30s`（含新增 P2-4 契约用例：跨零点时区边界分桶 `Asia/Shanghai` vs `UTC`、非法 IANA 时区与越界 `days` 的 422 拦截、零面试诚实展示「暂无实测」、记忆替代演进链与完成面试后的实测分数联动） | `testing/runs/latest-pytest.log` |
-| **L3** · 前端构建、静态红线与实屏验证 | PASS | `tsc --noEmit && vite build` 退出码 `0`；静态架构红线 `0 violations`；热力图已升级为 GitHub 原生 52 周正方形日历网格（Sun–Sat 对齐、月份/周几坐标轴、5 阶绿色四分位色阶） | `testing/runs/latest-frontend-build.log` |
-| **L4** · 真依赖端到端冒烟 | PASS | 真实 DeepSeek 微日记抽取、模拟面试与 JD → 中文 PDF 冒烟历史记录完整（本切片为纯确定性聚合逻辑，不引入新外部真依赖） | `testing/runs/latest-live-smoke.log` |
+| **迁移校验** · Alembic 带数据升降级 | PASS | 独立测试库 `meridian_test` 先经全量 pytest 写入含 `REGRESSION_DRILL` 场次与 `SPOT_UPDATE` 候选的真实数据，执行 `0013_regression_drill → 0012_memory_embed_changes → 0013_regression_drill` 单 Head 通过 | `testing/runs/latest-alembic.log` |
+| **L1 + L2** · Pytest 全量契约集 | PASS | `41 passed, 2 skipped`（含新增 P2-3 契约用例：`UNRESOLVED → VERIFYING → 无简历 REGRESSION_DRILL → PASS → 确认 MASTERED` 全闭环、画像掌握计数联动、跨账号 404 隔离、未确认掌握不泄漏、复测失败保持 `VERIFYING` 与非法参数 422 拦截） | `testing/runs/latest-pytest.log` |
+| **L3** · 前端构建与静态架构红线 | PASS | `tsc --noEmit && vite build` 退出码 `0`；静态架构红线 `0 violations`；前端已接入盲区「申请复测」按钮、`盲区复测（REGRESSION_DRILL）` 模式 Tab 与抽屉 `SPOT_UPDATE` 核对卡片 | `testing/runs/latest-frontend-build.log` |
+| **L4** · 真依赖端到端冒烟 | PASS | 真实 DeepSeek 微日记抽取、模拟面试与 JD → 中文 PDF 冒烟历史记录完整 | `testing/runs/latest-live-smoke.log` |
 
 ---
 
@@ -32,12 +32,12 @@
 |---|---|---|
 | Slice P2-1 · 微日记/补录日期/异步抽取/记忆确认/房间 04 | PASS | `0011_prep_logs_and_memories`、`POST/GET /persona/logs`、`GET /persona/memories`、后台抽取 Worker 与房间 04 基础流通过 |
 | Slice P2-2 · 1024 维向量化/余弦检索/记忆替代与撤回 | PASS | `0012_memory_embed_changes`、`pgvector` `<=>` 余弦召回与标签降级、`POST /persona/memories/{id}/changes`（`SUPERSEDE` / `RETRACT`）与抽屉 Diff 核对通过 |
-| Slice P2-4 · 跨时区日聚合热力图、成长画像与认知演进回忆 | PASS | `GET /api/v1/persona/activity`、`GET /api/v1/persona/portrait`、PostgreSQL `pg_timezone_names` + `AT TIME ZONE` 分桶、Stitch 1:1 落地的 `GrowthPortraitPanel.tsx` 通过 |
-| Slice P2-3 · 盲区复测闭环（`VERIFYING` → `REGRESSION_DRILL` → `MASTERED`） | PENDING | 下一步推进盲区专项复测与掌握度闭环 |
+| Slice P2-4 · 跨时区日聚合热力图、成长画像与认知演进回忆 | PASS | `GET /api/v1/persona/activity`、`GET /api/v1/persona/portrait`、GitHub 风格 52 周热力图（四分位 5 阶绿）与自述 vs 实测画像通过 |
+| Slice P2-3 · 盲区复测闭环（`VERIFYING` → `REGRESSION_DRILL` → `MASTERED`） | PASS | `0013_regression_drill`、`POST /persona/spots/{id}/verify`、无简历 `REGRESSION_DRILL` 回归面、通过后 `SPOT_UPDATE` 核对点亮 `MASTERED` 与画像同步通过 |
 
 ---
 
 ## 4. 当前已知风险与待办事项
 
 1. **视觉 OCR 实机配置提示（Phase 1 遗留）**：本地 `.env` 中 `JD_VISION_MODEL=deepseek-flash` 需确认上游支持多模态图片输入后再补验纯图片扫描件 PDF 与截图 JD 的 L4 冒烟。
-2. **下一步切片**：进入 **Slice P2-3**（盲区专项复测：`POST /api/v1/persona/spots/{id}/verify` → `VERIFYING` → `REGRESSION_DRILL` 模式面试 → 通过后自动点亮 `MASTERED`）。
+2. **下一阶段**：Phase 2 已全部闭环，可视需要进入 **Phase 3**（多语言 Tree-sitter 扫描、Typst 一页自适应排版、逐条 Diff 采纳、语音转写核对）。

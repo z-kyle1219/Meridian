@@ -19,7 +19,8 @@ export type SourceType =
   | "REPO_SCAN"
   | "INTERVIEW_REVIEW"
   | "PREP_LOG"
-  | "MEMORY_CHANGE";
+  | "MEMORY_CHANGE"
+  | "SPOT_VERIFY";
 
 export const sourceLabels: Record<SourceType, string> = {
   REPO_SCAN: "仓库静态扫描",
@@ -30,6 +31,7 @@ export const sourceLabels: Record<SourceType, string> = {
   MANUAL_PROJECT: "来自手动项目",
   PREP_LOG: "来自微日记抽取",
   MEMORY_CHANGE: "长期记忆变更",
+  SPOT_VERIFY: "盲区复测申请",
 };
 
 export type LogType = "DAILY_PREP" | "REAL_INTERVIEW" | "CODE_UPDATE" | "REFLECTION";
@@ -166,10 +168,22 @@ export type BlindSpotPayload = {
   action_item: string;
 };
 
+export type SpotUpdatePayload = {
+  spot_id: string;
+  skill_tag: string;
+  from_status: string;
+  target_status: "VERIFYING" | "MASTERED";
+  note?: string | null;
+  resolved_by_source_type?: string | null;
+  resolved_by_source_id?: string | null;
+};
+
 export type Spot = BlindSpotPayload & {
   id: string;
   status: string;
   hit_count: number;
+  resolved_at?: string | null;
+  resolution_note?: string | null;
   evidence: Evidence;
 };
 
@@ -278,6 +292,14 @@ export type Candidate =
       payload: MemoryChangePayload;
       confirmation_status: "PENDING_USER";
       base_revision: number;
+    }
+  | {
+      id: string;
+      kind: "SPOT_UPDATE";
+      evidence: Evidence;
+      payload: SpotUpdatePayload;
+      confirmation_status: "PENDING_USER";
+      base_revision: number | null;
     };
 
 export type Queue = {

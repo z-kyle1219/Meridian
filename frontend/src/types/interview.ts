@@ -17,11 +17,14 @@ export type InterviewTurn = {
   eval_error?: string | null;
 };
 
+export type SessionMode = "BASELINE_AUDIT" | "JD_TARGETED" | "REGRESSION_DRILL";
+
 export type InterviewSession = {
   id: string;
-  session_mode?: "BASELINE_AUDIT" | "JD_TARGETED";
-  resume_version_id?: string;
+  session_mode?: SessionMode;
+  resume_version_id?: string | null;
   target_jd_id?: string | null;
+  target_spot_ids?: string[];
   initial_topics?: string[];
   ended_at: string | null;
   extraction_status?: string | null;
