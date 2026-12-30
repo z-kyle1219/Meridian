@@ -32,7 +32,7 @@ async def list_projects(db, user):
     rows = (
         await db.execute(
             text("""
-                SELECT id, name, role, description, tech_stack, actions, metrics
+                SELECT id, name, role, description, tech_stack, actions, metrics, created_at
                 FROM projects
                 WHERE user_id=:uid
                 ORDER BY created_at ASC, id ASC

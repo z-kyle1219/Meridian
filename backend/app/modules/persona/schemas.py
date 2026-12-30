@@ -112,6 +112,7 @@ class Project(DTO):
     tech_stack: list[str]
     actions: list[str]
     metrics: dict[str, str]
+    created_at: datetime | None = None
 
 
 class Profile(Fields):

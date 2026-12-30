@@ -821,7 +821,12 @@ async def decide(db, user, batch: Batch) -> Profile:
         merged_fields = profile.model_dump(mode="json", include=set(Fields.model_fields)) | profile_changes
         all_projects = await repo.list_projects(db, user)
         projects_snapshot = [
-            {**p, "id": str(p["id"])} for p in all_projects
+            {
+                **p,
+                "id": str(p["id"]),
+                "created_at": p["created_at"].isoformat() if p.get("created_at") else None,
+            }
+            for p in all_projects
         ]
         confirmed_repos = await repos.confirmed(db, user)
         repos_snapshot = [
