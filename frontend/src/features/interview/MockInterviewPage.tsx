@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { IconRefresh, IconSend, IconStop } from "../../components/ui/Icons";
+import type { InterviewSummary } from "../../types/interview";
 import type { Spot } from "../../types/persona";
 import type { JD, ResumeVersion } from "../../types/resume";
 import type { useInterview } from "./useInterview";
@@ -8,6 +9,7 @@ type InterviewController = ReturnType<typeof useInterview>;
 
 export function MockInterviewPage({
   interview,
+  history = [],
   version,
   jds,
   spots,
@@ -17,6 +19,7 @@ export function MockInterviewPage({
   onGoToResume,
 }: {
   interview: InterviewController;
+  history?: InterviewSummary[];
   version?: ResumeVersion;
   jds: JD[];
   spots: Spot[];
@@ -202,6 +205,46 @@ export function MockInterviewPage({
                 尚未生成母版简历。请先前往「简历与岗位」生成母版简历后再开场。
               </div>
             )}
+          </section>
+        )}
+
+        {!interview.id && history.length > 0 && (
+          <section className="bg-surface border border-hairline rounded-2xl p-5 shadow-sm flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-bold text-ink">历史模拟面试回看</h3>
+              <span className="font-mono text-xs text-subink">共 {history.length} 场</span>
+            </div>
+            <div className="flex flex-col gap-2">
+              {history.slice(0, 6).map(item => (
+                <div
+                  key={item.id}
+                  className="rounded-xl bg-mist border border-hairline px-3.5 py-2.5 flex items-start justify-between gap-3 flex-wrap"
+                >
+                  <div className="flex flex-col gap-1 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="pill is-mint">
+                        {item.session_mode === "JD_TARGETED"
+                          ? "岗位面"
+                          : item.session_mode === "REGRESSION_DRILL"
+                            ? "盲区复测"
+                            : "摸底面"}
+                      </span>
+                      <span className="font-mono text-xs text-subink">
+                        {new Date(item.started_at).toLocaleDateString()}
+                      </span>
+                      {item.overall_score !== null && (
+                        <span className="font-mono text-xs font-bold text-ink">
+                          {item.overall_score} 分
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-subink leading-relaxed">
+                      {item.summary || "进行中或未生成总结"}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
           </section>
         )}
 

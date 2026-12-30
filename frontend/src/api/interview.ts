@@ -1,5 +1,9 @@
 import { apiFetch, request } from "./client";
-import type { InterviewSession, SessionMode } from "../types/interview";
+import type { InterviewSession, InterviewSummary, SessionMode } from "../types/interview";
+
+export async function listInterviews(token: string) {
+  return request<InterviewSummary[]>("interviews", token);
+}
 
 export async function startInterview(
   token: string,

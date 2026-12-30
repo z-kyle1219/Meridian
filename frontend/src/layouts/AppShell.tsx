@@ -16,7 +16,7 @@ const roomMeta: Record<
   { label: string; subtitle: string; Icon: typeof IconUser }
 > = {
   growth: { label: "我的空间", subtitle: "成长记录 · 长期记忆 · 时光概览", Icon: IconSparkles },
-  persona: { label: "档案与项目", subtitle: "个人名片、项目作品与代码实证", Icon: IconUser },
+  persona: { label: "名片与作品集", subtitle: "个人名片、技能云与项目作品墙", Icon: IconUser },
   resume: { label: "简历与岗位", subtitle: "母版编排与目标岗位定制", Icon: IconFileText },
   interview: { label: "模拟面试", subtitle: "项目实证追问与复盘沉淀", Icon: IconForum },
 };

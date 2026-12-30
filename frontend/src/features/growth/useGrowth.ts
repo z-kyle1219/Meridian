@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import * as interviewApi from "../../api/interview";
 import * as personaApi from "../../api/persona";
+import type { InterviewSummary } from "../../types/interview";
 import type {
   ActivitySummary,
   GrowthPortrait,
@@ -20,6 +22,7 @@ function detectTimezone(): string {
 export function useGrowth(token: string, onQueueChanged?: () => void) {
   const [logs, setLogs] = useState<PrepLog[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [interviews, setInterviews] = useState<InterviewSummary[]>([]);
   const [activity, setActivity] = useState<ActivitySummary>();
   const [portrait, setPortrait] = useState<GrowthPortrait>();
   const [loaded, setLoaded] = useState(false);
@@ -32,14 +35,16 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
     async (searchOverride?: string) => {
       const q = searchOverride !== undefined ? searchOverride : query;
       const tz = detectTimezone();
-      const [logRows, memRows, actSummary, growthPortrait] = await Promise.all([
+      const [logRows, memRows, interviewRows, actSummary, growthPortrait] = await Promise.all([
         personaApi.listPrepLogs(token),
         personaApi.listMemories(token, q),
+        interviewApi.listInterviews(token).catch(() => [] as InterviewSummary[]),
         personaApi.fetchActivity(token, tz, 365),
         personaApi.fetchGrowthPortrait(token),
       ]);
       setLogs(logRows);
       setMemories(memRows);
+      setInterviews(interviewRows);
       setActivity(actSummary);
       setPortrait(growthPortrait);
       setLoaded(true);
@@ -242,6 +247,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
   return {
     logs,
     memories,
+    interviews,
     activity,
     portrait,
     loaded,

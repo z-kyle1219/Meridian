@@ -8,10 +8,10 @@
 
 | 维度 | 当前状态 |
 |---|---|
-| 所属阶段 | `Phase 2` 长期记忆与个人成长空间（推进中） |
-| 当前所处切片 | `Slice P2-5` 个人空间骨架、冷启动引导、去任务化与成长记录编辑/删除（PASS） |
-| 下一目标切片 | `Slice P2-6` 全足迹聚合成长时间轴（高光置顶/按月与标签筛选）与「名片与作品集」卡片墙重塑 |
-| 数据库 Alembic Head | `0014_personal_space`（新增 `user_profiles.bio`、`prep_logs.is_pinned`、`target_jds.updated_at`） |
+| 所属阶段 | `Phase 2` 长期记忆与个人成长空间（已全部收官） |
+| 当前所处切片 | `Slice P2-6` 全足迹聚合成长时间轴（高光/按月/类型/标签筛选）、个人名片与作品集卡片墙（PASS） |
+| 下一目标切片 | `Phase 3` 多语言 Tree-sitter 扫描、一页排版自适应与高级交互（待开启） |
+| 数据库 Alembic Head | `0014_personal_space`（无新增 DDL 迁移；上一迁移带数据回退 `0014_personal_space → 0013_regression_drill → 0014_personal_space` 已通过） |
 
 ---
 
@@ -19,9 +19,9 @@
 
 | 层级与门禁项 | 执行状态 | 结果摘要 | 原始输出文件（本地 `testing/runs/`） |
 |---|---|---|---|
-| **迁移校验** · Alembic 单 Head 与带数据回退 | PASS | 独立测试库 `meridian_test` 确认单 Head `0014_personal_space (head)`；先由 pytest 写入含 `bio`、`is_pinned`、`target_jds.updated_at` 的真实记录后，完整执行 `0014_personal_space → 0013_regression_drill → 0014_personal_space` 退出码 `0` | `testing/runs/latest-alembic.log` |
-| **L1 + L2** · Pytest 全量契约集 | PASS | `44 passed, 2 skipped`（含新增 P2-5 契约用例：成长记录编辑/删除保留已确认记忆并清理未确认候选与跨账号 404、`auto_confirm=true` 原子直生效与 422 脏输入拦截、`GET /interviews` 租户隔离与 `target_jds.updated_at` 刷新） | `testing/runs/latest-pytest.log` |
-| **L3** · 前端构建、静态红线与双视口实屏验证 | PASS | `tsc --noEmit && vite build` 退出码 `0`；静态架构红线 `0 violations`；真实浏览器 `1440×900` 与 `768×806` 双视口 + 冷启动引导/长中文数据双状态巡检通过（零控制台报错、零 5xx、首屏写作框免滚动可见） | `testing/runs/latest-frontend-build.log` |
+| **迁移校验** · Alembic 单 Head 校验 | PASS | 独立测试库 `meridian_test` 确认单 Head `0014_personal_space (head)`（本切片无 DDL 迁移变更） | `testing/runs/latest-alembic.log` |
+| **L1 + L2** · Pytest 全量契约集 | PASS | `44 passed, 2 skipped`（覆盖 `Project.created_at` 快照序列化、成长记录编辑/删除与已确认记忆保护、`auto_confirm=true` 原子直生效、`GET /interviews` 租户隔离、跨时区热力图与盲区复测闭环） | `testing/runs/latest-pytest.log` |
+| **L3** · 前端构建、静态红线与双视口实屏验证 | PASS | `tsc --noEmit && vite build` 退出码 `0`；静态架构红线 `0 violations`；真实浏览器 `1440×900` 与 `768×806` 双视口实屏巡检通过（零控制台报错、零 4xx/5xx、作品集卡片墙与全足迹聚合时间轴及筛选联动正常、已修复 768px 窄屏单列排布与热力图内部滚动） | `testing/runs/latest-frontend-build.log` |
 | **L4** · 真依赖端到端冒烟 | PASS | 复用现有真实 DeepSeek 抽取、模拟面试与 JD → 中文 PDF 冒烟历史记录（本切片不引入新外部真依赖） | `testing/runs/latest-live-smoke.log` |
 
 ---
@@ -35,11 +35,11 @@
 | Slice P2-4 · 跨时区日聚合热力图、成长画像与认知演进回忆 | PASS | `GET /api/v1/persona/activity`、`GET /api/v1/persona/portrait` 与 `GrowthPortraitPanel.tsx` 通过 |
 | Slice P2-3 · 盲区复测闭环（`VERIFYING` → `REGRESSION_DRILL` → `MASTERED`） | PASS | `0013_regression_drill`、`POST /persona/spots/{id}/verify` 与复测通过/失败契约用例通过 |
 | Slice P2-5 · 个人空间骨架、冷启动引导、去任务化与成长记录编辑/删除 | PASS | `0014_personal_space`、`PATCH/DELETE /persona/logs/{id}`、`GET /interviews`、`auto_confirm=true`、「我的空间」双 Tab、时间胶囊/心情写作框、AI 就地轻确认与全局「+ 记一笔 / AI 整理箱」通过 |
-| Slice P2-6 · 全足迹聚合成长时间轴与名片作品集卡片墙 | PENDING | 下一步推进全足迹时间轴聚合（按月/类型/标签筛选）与「名片与作品集」卡片墙重塑 |
+| Slice P2-6 · 全足迹聚合成长时间轴与名片作品集卡片墙 | PASS | `GrowthTimeline.tsx` 五源足迹聚合与多维筛选、`ProfileProjectsPage.tsx` 名片+技能云+作品集卡片墙、`IntakeAssistantDrawer.tsx` 按需唤起抽屉与面试历史回看通过 |
 
 ---
 
 ## 4. 当前已知风险与待办事项
 
 1. **视觉 OCR 实机配置提示（Phase 1 遗留）**：本地 `.env` 中 `JD_VISION_MODEL=deepseek-flash` 需确认上游支持多模态图片输入后再补验纯图片扫描件 PDF 与截图 JD 的 L4 冒烟。
-2. **下一步切片**：进入 **Slice P2-6**（成长时间轴全足迹聚合 + 按月/标签/高光筛选 + 「档案与项目」重塑为个人名片与作品集卡片墙）。
+2. **下一阶段**：Phase 2 全部 6 个切片已通过验收，随时可准备独立 Git 提交，或按需开启 Phase 3。

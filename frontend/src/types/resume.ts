@@ -35,6 +35,8 @@ export type JD = {
   raw_text: string;
   parsed_requirements: JDRequirements;
   application_status: ApplicationStatus;
+  created_at?: string | null;
+  updated_at?: string | null;
 };
 
 export type JDPreview = JD & { preview_id: string };

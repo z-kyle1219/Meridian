@@ -1,13 +1,7 @@
-import { useRef, useState, type FormEvent } from "react";
-import {
-  IconCheck,
-  IconEdit,
-  IconPlus,
-  IconSend,
-  IconUpload,
-} from "../../components/ui/Icons";
+import { useMemo, useState, type FormEvent } from "react";
+import { IconCheck, IconEdit, IconPlus, IconSparkles } from "../../components/ui/Icons";
 import { profileKeys, profileLabels, type ProfileDraft, type ProjectDraft } from "../../types/persona";
-import { chatPrompts } from "./draftUtils";
+import { IntakeAssistantDrawer } from "./IntakeAssistantDrawer";
 import { ProfileInputs, ProjectInputs } from "./PersonaForms";
 import type { usePersona } from "./usePersona";
 
@@ -20,27 +14,41 @@ export function ProfileProjectsPage({
   persona: PersonaController;
   onOpenReview: () => void;
 }) {
-  const [chatText, setChatText] = useState("");
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [manualProfile, setManualProfile] = useState<ProfileDraft>({});
   const [addingProject, setAddingProject] = useState(false);
   const [projectDraft, setProjectDraft] = useState<ProjectDraft>(() => persona.emptyProjectDraft());
-  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   const profile = persona.state?.profile;
-  if (!profile) return <div className="empty-box">正在加载求职档案…</div>;
 
-  const filledKeys = profileKeys.filter(key => {
-    const value = profile[key];
-    return Array.isArray(value) ? value.length > 0 : Boolean(value);
-  });
-  const missingKeys = profileKeys.filter(key => !filledKeys.includes(key));
+  const { verifiedSkills, selfSkills } = useMemo(() => {
+    if (!profile) return { verifiedSkills: [] as string[], selfSkills: [] as string[] };
+    const verified = new Set<string>();
+    for (const repo of profile.project_repos) {
+      if (repo.confirmation_status === "CONFIRMED" && repo.summary) {
+        for (const tech of repo.summary.verified_stack) verified.add(tech);
+      }
+    }
+    const self = new Set<string>();
+    for (const proj of profile.projects) {
+      for (const tech of proj.tech_stack) {
+        if (!verified.has(tech)) self.add(tech);
+      }
+    }
+    return {
+      verifiedSkills: [...verified].slice(0, 12),
+      selfSkills: [...self].slice(0, 14),
+    };
+  }, [profile]);
 
-  async function handleChatSubmit(e: FormEvent) {
-    e.preventDefault();
-    const ok = await persona.submitChat(chatText);
-    if (ok) setChatText("");
-  }
+  if (!profile) return <div className="empty-box">正在加载个人名片与作品集…</div>;
+
+  const directions = Array.isArray(profile.target_directions) ? profile.target_directions : [];
+  const bio = typeof profile.bio === "string" ? profile.bio : "";
+  const basicKeys = (["school", "major", "grade", "city", "github_url"] as const).filter(
+    key => Boolean(profile[key])
+  );
 
   async function handleManualProfile(e: FormEvent) {
     e.preventDefault();
@@ -73,241 +81,133 @@ export function ProfileProjectsPage({
   }
 
   return (
-    <div className="bento-grid">
-      {/* 左列（5/12）：两轮建档对话 + 紧凑 PDF 导入卡片 */}
-      <div className="bento-col">
-        <section className="bento-card">
-          <div className="card-head">
-            <h2>建档对话</h2>
-            <span className="pill is-mint mono">
-              {persona.chatTurn <= 2 ? `第 ${persona.chatTurn} / 2 轮` : "可继续补充"}
-            </span>
-          </div>
-          <p style={{ fontSize: 13 }}>
-            用自然语言介绍你的背景与项目，AI 自动提取候选并推送至右上角「待核对」抽屉。
-          </p>
-
-          {persona.chatHistory.length > 0 && (
-            <ol className="chat-log">
-              {persona.chatHistory.map((entry, idx) => (
-                <li key={idx} className="form-stack" style={{ gap: 8 }}>
-                  <div className="chat-entry">
-                    <span className="chat-entry-prompt">{entry.prompt}</span>
-                    <span className="chat-entry-note">{entry.systemNote}</span>
-                  </div>
-                  <div className="chat-entry-user-bubble">{entry.userText}</div>
-                </li>
-              ))}
-            </ol>
-          )}
-
-          {persona.chatTurn <= 2 ? (
-            <form className="form-stack" onSubmit={e => void handleChatSubmit(e)}>
-              <label className="field">
-                {chatPrompts[persona.chatTurn - 1]}
-                <textarea
-                  required
-                  minLength={2}
-                  maxLength={8000}
-                  rows={4}
-                  placeholder={
-                    persona.chatTurn === 1
-                      ? "例如：我是北京邮电大学软件工程大三学生，想找北京或上海的后端开发实习，GitHub 是 https://github.com/example"
-                      : "例如：做过校园秒杀系统，担任后端负责人，用 Go、Redis 和 PostgreSQL 实现库存预扣与异步下单，压测 QPS 2500"
-                  }
-                  value={chatText}
-                  onChange={e => setChatText(e.target.value)}
-                />
-              </label>
-              <div className="actions-row">
-                <button className="btn btn-sm" disabled={persona.busy}>
-                  <span>{persona.busy ? "AI 提取中…" : "发送并提取"}</span>
-                  <IconSend size={14} className="icon-mint" />
-                </button>
-                {persona.chatTurn === 1 && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    disabled={persona.busy}
-                    onClick={() => persona.setChatTurn(2)}
-                  >
-                    跳到第 2 轮聊项目
-                  </button>
-                )}
-              </div>
-            </form>
-          ) : (
-            <div className="actions-row">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => persona.setChatTurn(2)}
-              >
-                继续补充项目
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  persona.setChatTurn(1);
-                  persona.setChatHistory([]);
-                }}
-              >
-                重置对话
-              </button>
-            </div>
-          )}
-        </section>
-
-        {/* 紧凑 PDF 简历导入卡片（对齐 Stitch） */}
-        <section className="form-stack" style={{ gap: 12 }}>
-          <div className="upload-drop-card">
-            <div className="actions-row" style={{ gap: 12, minWidth: 0 }}>
-              <div className="upload-icon-box">
-                <IconUpload size={18} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <h3 style={{ fontSize: 14.5 }}>导入简历 PDF</h3>
-                <p style={{ fontSize: 12.5 }}>
-                  {persona.resumePreview
-                    ? `已解析：${persona.resumePreview.filename}`
-                    : "支持文字版 PDF 与扫描件视觉 OCR"}
-                </p>
-              </div>
-            </div>
-            <input
-              ref={pdfInputRef}
-              className="sr-file-input"
-              type="file"
-              accept="application/pdf,.pdf"
-              disabled={persona.busy}
-              onChange={e => {
-                const file = e.currentTarget.files?.[0];
-                e.currentTarget.value = "";
-                void persona.uploadResume(file);
-              }}
-            />
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={persona.busy}
-              onClick={() => pdfInputRef.current?.click()}
-            >
-              {persona.resumePreview ? "重新上传" : "选择 PDF"}
-            </button>
-          </div>
-
-          {persona.resumePreview && (
-            <section className="bento-card">
-              <div className="card-head">
-                <h3>
-                  解析原文核对（{persona.resumePreview.usedOcr ? "视觉 OCR" : "文本直读"}）
-                </h3>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => persona.setResumePreview(null)}
-                >
-                  收起
-                </button>
-              </div>
-              <label className="field">
-                如识别有误可直接修改后重新提取
-                <textarea
-                  rows={5}
-                  value={persona.resumePreview.text}
-                  onChange={e =>
-                    persona.setResumePreview(curr => (curr ? { ...curr, text: e.target.value } : null))
-                  }
-                />
-              </label>
-              <div className="actions-row">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={persona.busy}
-                  onClick={() => void persona.reExtractPreview()}
-                >
-                  按修正原文重新提取
-                </button>
-              </div>
-            </section>
-          )}
-        </section>
-      </div>
-
-      {/* 右列（7/12）：已确认档案摘要 + 结构化项目卡片 */}
-      <div className="bento-col">
-        <section className="bento-card">
-          <div className="card-head">
-            <div className="actions-row">
-              <h2>已确认求职档案</h2>
-              {filledKeys.length > 0 && (
-                <span className="pill is-mint">
-                  <IconCheck size={12} />
+    <div className="flex flex-col gap-6">
+      {/* 顶部：有温度的个人名片卡 */}
+      <section className="bg-surface border border-hairline rounded-2xl p-6 shadow-sm flex flex-col gap-5">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div className="flex flex-col gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="font-display text-xl font-bold text-ink">我的个人名片</h2>
+              {profile.revision > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-mint-soft text-mint-ink font-mono text-xs font-semibold">
+                  <IconCheck size={11} />
                   <span>v{profile.revision}</span>
                 </span>
               )}
             </div>
+            <p className="text-sm text-ink leading-relaxed max-w-2xl">
+              {bio || "写一句介绍现在的自己、热爱的技术方向或正在探索的课题吧。"}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              onClick={() => setAssistantOpen(true)}
+            >
+              <IconSparkles size={13} className="icon-mint-ink" />
+              <span>AI 梳理 / 导入简历</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
               onClick={() => {
                 if (!editingProfile) setManualProfile(persona.getProfileDraft());
                 setEditingProfile(!editingProfile);
               }}
             >
-              <IconEdit size={13} />
-              <span>{editingProfile ? "收起编辑" : "编辑档案"}</span>
+              <IconEdit size={13} className="icon-mint" />
+              <span>{editingProfile ? "收起编辑" : "编辑名片"}</span>
             </button>
           </div>
+        </div>
 
-          {filledKeys.length === 0 ? (
-            <div className="empty-box">
-              尚未确认基础资料。你可以在左侧对话介绍自己、导入简历 PDF，或点击右上角「编辑档案」手动补充。
+        {/* 方向 + 基础资料条 */}
+        {(directions.length > 0 || basicKeys.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {directions.map(dir => (
+              <span
+                key={dir}
+                className="px-3 py-1 rounded-full bg-forest text-white text-xs font-medium"
+              >
+                {dir}
+              </span>
+            ))}
+            {basicKeys.map(key => {
+              const val = String(profile[key] ?? "");
+              return (
+                <span
+                  key={key}
+                  className="px-3 py-1 rounded-full bg-mist border border-hairline text-xs text-ink"
+                >
+                  <span className="text-subink mr-1">{profileLabels[key]}</span>
+                  <strong>{val}</strong>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 技能云（自动汇聚作品技术栈 + 代码实证技术栈） */}
+        {(verifiedSkills.length > 0 || selfSkills.length > 0) && (
+          <div className="pt-4 border-t border-hairline flex flex-col gap-2">
+            <span className="text-xs font-medium text-subink">技能云（自动汇总自作品集与代码实证）</span>
+            <div className="flex flex-wrap gap-1.5">
+              {verifiedSkills.map(skill => (
+                <span
+                  key={`v-${skill}`}
+                  className="px-2.5 py-1 rounded-full bg-mint-soft text-mint-ink font-mono text-xs font-semibold"
+                >
+                  ✓ {skill}
+                </span>
+              ))}
+              {selfSkills.map(skill => (
+                <span
+                  key={`s-${skill}`}
+                  className="px-2.5 py-1 rounded-full bg-sage text-ink font-mono text-xs"
+                >
+                  {skill}
+                </span>
+              ))}
             </div>
-          ) : (
-            <>
-              <div className="profile-kv">
-                {filledKeys.map(key => {
-                  const value = profile[key];
-                  const display = Array.isArray(value) ? value.join("、") : value;
-                  return (
-                    <div className="profile-kv-item" key={key}>
-                      <span>{profileLabels[key]}</span>
-                      <strong>{display}</strong>
-                    </div>
-                  );
-                })}
-              </div>
-              {missingKeys.length > 0 && !editingProfile && (
-                <p className="profile-missing-hint">
-                  待补充：{missingKeys.map(k => profileLabels[k]).join("、")}
-                </p>
-              )}
-            </>
-          )}
+          </div>
+        )}
 
-          {editingProfile && (
-            <form className="form-stack" onSubmit={e => void handleManualProfile(e)}>
-              <ProfileInputs
-                draft={manualProfile}
-                visibleKeys={profileKeys}
-                onChange={(k, v) => setManualProfile(curr => ({ ...curr, [k]: v }))}
-              />
-              <div className="actions-row">
-                <button className="btn btn-mint btn-sm" disabled={persona.busy}>
-                  保存资料
-                </button>
-              </div>
-            </form>
-          )}
-        </section>
+        {editingProfile && (
+          <form
+            className="form-stack pt-4 border-t border-hairline"
+            onSubmit={e => void handleManualProfile(e)}
+          >
+            <ProfileInputs
+              draft={manualProfile}
+              visibleKeys={profileKeys}
+              onChange={(k, v) => setManualProfile(curr => ({ ...curr, [k]: v }))}
+            />
+            <div className="actions-row">
+              <button className="btn btn-mint btn-sm" disabled={persona.busy}>
+                保存名片（直接生效）
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setEditingProfile(false)}
+              >
+                取消
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
 
-        <div className="section-bar" id="profile-projects">
-          <div className="actions-row">
-            <h2 style={{ fontSize: 16 }}>项目经历卡片</h2>
-            <span className="pill is-forest mono">{profile.projects.length}</span>
+      {/* 下方：作品集卡片墙 */}
+      <section className="flex flex-col gap-4" id="profile-projects">
+        <div className="flex items-center justify-between gap-3 flex-wrap px-1">
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-lg font-bold text-ink">作品集卡片墙</h2>
+            <span className="px-2.5 py-0.5 rounded-full bg-forest text-lime font-mono text-xs font-bold">
+              {profile.projects.length}
+            </span>
           </div>
           <button
             type="button"
@@ -315,7 +215,7 @@ export function ProfileProjectsPage({
             onClick={() => setAddingProject(!addingProject)}
           >
             <IconPlus size={14} className="icon-mint-ink" />
-            <span>{addingProject ? "收起表单" : "添加项目"}</span>
+            <span>{addingProject ? "收起表单" : "添加作品"}</span>
           </button>
         </div>
 
@@ -328,7 +228,14 @@ export function ProfileProjectsPage({
               />
               <div className="actions-row">
                 <button className="btn btn-mint btn-sm" disabled={persona.busy}>
-                  保存项目
+                  保存作品（直接生效）
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setAddingProject(false)}
+                >
+                  取消
                 </button>
               </div>
             </form>
@@ -337,19 +244,44 @@ export function ProfileProjectsPage({
 
         {profile.projects.length === 0 ? (
           <div className="empty-box">
-            暂无已确认项目。通过左侧对话、导入 PDF 或点击「添加项目」，确认后即可在此关联 GitHub / ZIP 仓库并用于简历和模拟面试。
+            还没有收录作品。点击右上角「添加作品」手动记录，或打开「AI 梳理 / 导入简历」从旧简历中一键提取。
           </div>
         ) : (
-          <div className="project-list">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             {profile.projects.map(project => {
               const repos = profile.project_repos.filter(r => r.project_id === project.id);
+              const hasConfirmedCode = repos.some(
+                r => r.scan_status === "DONE" && r.confirmation_status === "CONFIRMED"
+              );
               return (
-                <article className="bento-card" key={project.id}>
-                  <div className="card-head">
-                    <h3>{project.name}</h3>
-                    {project.role && <span className="pill">{project.role}</span>}
+                <article
+                  className="bg-surface border border-hairline rounded-2xl p-5 shadow-sm flex flex-col gap-3.5"
+                  key={project.id}
+                >
+                  <div className="flex items-start justify-between gap-2 flex-wrap">
+                    <div className="flex flex-col gap-1">
+                      <h3 className="font-display text-base font-bold text-ink">{project.name}</h3>
+                      {project.created_at && (
+                        <span className="font-mono text-[11px] text-subink">
+                          收录于 {new Date(project.created_at).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {hasConfirmedCode && (
+                        <span className="pill is-mint">
+                          <IconCheck size={11} />
+                          <span>代码实证</span>
+                        </span>
+                      )}
+                      {project.role && <span className="pill">{project.role}</span>}
+                    </div>
                   </div>
-                  {project.description && <p style={{ fontSize: 13.5 }}>{project.description}</p>}
+
+                  {project.description && (
+                    <p className="text-sm text-subink leading-relaxed">{project.description}</p>
+                  )}
+
                   {project.tech_stack.length > 0 && (
                     <ul className="chip-list">
                       {project.tech_stack.map((tech, idx) => (
@@ -359,6 +291,7 @@ export function ProfileProjectsPage({
                       ))}
                     </ul>
                   )}
+
                   {project.actions.length > 0 && (
                     <ul className="action-bullets">
                       {project.actions.map((act, idx) => (
@@ -366,6 +299,7 @@ export function ProfileProjectsPage({
                       ))}
                     </ul>
                   )}
+
                   {Object.keys(project.metrics).length > 0 && (
                     <dl className="metric-strip">
                       {Object.entries(project.metrics).map(([k, v]) => (
@@ -377,7 +311,7 @@ export function ProfileProjectsPage({
                     </dl>
                   )}
 
-                  <details className="repo-fold">
+                  <details className="repo-fold pt-2 border-t border-hairline">
                     <summary>+ 关联 GitHub 仓库或本地 ZIP 静态扫描</summary>
                     <form
                       className="form-stack"
@@ -389,7 +323,11 @@ export function ProfileProjectsPage({
                     >
                       <label className="field">
                         GitHub 公开仓库地址
-                        <input name="github_url" type="url" placeholder="https://github.com/owner/repo" />
+                        <input
+                          name="github_url"
+                          type="url"
+                          placeholder="https://github.com/owner/repo"
+                        />
                       </label>
                       <label className="field">
                         或上传本地 ZIP（≤20 MB）
@@ -409,9 +347,9 @@ export function ProfileProjectsPage({
                         const badge =
                           repo.scan_status === "DONE"
                             ? {
-                                PENDING_USER: { text: "待核对", cls: "is-amber" },
+                                PENDING_USER: { text: "待整理", cls: "is-amber" },
                                 CONFIRMED: { text: "已实证", cls: "is-mint" },
-                                REJECTED: { text: "已拒绝", cls: "" },
+                                REJECTED: { text: "已忽略", cls: "" },
                               }[repo.confirmation_status]
                             : {
                                 PENDING: { text: "排队中…", cls: "" },
@@ -457,7 +395,13 @@ export function ProfileProjectsPage({
             })}
           </div>
         )}
-      </div>
+      </section>
+
+      <IntakeAssistantDrawer
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+        persona={persona}
+      />
     </div>
   );
 }

@@ -210,7 +210,7 @@ export type ProjectFields = {
   metrics: Record<string, string>;
 };
 
-export type Project = ProjectFields & { id: string };
+export type Project = ProjectFields & { id: string; created_at?: string | null };
 
 export type ScanFact = {
   path: string;

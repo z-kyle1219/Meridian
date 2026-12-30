@@ -32,3 +32,14 @@ export type InterviewSession = {
   summary: string | null;
   turns: InterviewTurn[];
 };
+
+export type InterviewSummary = {
+  id: string;
+  session_mode: SessionMode;
+  target_jd_id?: string | null;
+  started_at: string;
+  ended_at: string | null;
+  overall_score: number | null;
+  summary: string | null;
+  passed_topics: string[];
+};

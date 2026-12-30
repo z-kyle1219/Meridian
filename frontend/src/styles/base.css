@@ -477,9 +477,11 @@ code {
 .app-canvas {
   padding: 24px 28px 64px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   max-width: 1360px;
   width: 100%;
+  min-width: 0;
 }
 
 /* ---------- Bento Grid & Cards ---------- */

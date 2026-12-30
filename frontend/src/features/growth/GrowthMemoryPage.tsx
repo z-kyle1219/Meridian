@@ -1,26 +1,16 @@
 import { useState, type FormEvent } from "react";
+import { IconEdit, IconSearch, IconTrash } from "../../components/ui/Icons";
 import {
-  IconCheck,
-  IconEdit,
-  IconPin,
-  IconSearch,
-  IconSparkles,
-  IconTrash,
-} from "../../components/ui/Icons";
-import {
-  logTypeLabels,
   memoryTypeLabels,
-  moodTagLabels,
   type Candidate,
-  type LogType,
   type Memory,
   type MemoryType,
-  type MoodTag,
-  type PrepLog,
+  type Project,
 } from "../../types/persona";
 import type { JD } from "../../types/resume";
 import { CompactHeatmapCard } from "./CompactHeatmapCard";
 import { GrowthPortraitPanel } from "./GrowthPortraitPanel";
+import { GrowthTimeline } from "./GrowthTimeline";
 import { LogComposer } from "./LogComposer";
 import type { useGrowth } from "./useGrowth";
 
@@ -29,6 +19,7 @@ type SpaceTab = "journal" | "overview";
 
 export function GrowthMemoryPage({
   growth,
+  projects,
   jds,
   pendingCandidates,
   personaBusy,
@@ -36,6 +27,7 @@ export function GrowthMemoryPage({
   onOpenReview,
 }: {
   growth: GrowthController;
+  projects: Project[];
   jds: JD[];
   pendingCandidates: Candidate[];
   personaBusy: boolean;
@@ -44,54 +36,12 @@ export function GrowthMemoryPage({
 }) {
   const [activeTab, setActiveTab] = useState<SpaceTab>("journal");
   const [searchInput, setSearchInput] = useState(growth.query);
-  const [editingLog, setEditingLog] = useState<{
-    id: string;
-    rawContent: string;
-    logType: LogType | "";
-    moodTag: string;
-    happenedDate: string;
-  } | null>(null);
   const [superseding, setSuperseding] = useState<{
     id: string;
     memoryType: MemoryType;
     content: string;
     skillTags: string;
   } | null>(null);
-
-  const pendingMemoryByLogId = new Map<string, Candidate[]>();
-  for (const cand of pendingCandidates) {
-    if (cand.kind === "MEMORY" && cand.evidence.source_type === "PREP_LOG") {
-      const list = pendingMemoryByLogId.get(cand.evidence.source_id) ?? [];
-      list.push(cand);
-      pendingMemoryByLogId.set(cand.evidence.source_id, list);
-    }
-  }
-
-  function startEditLog(log: PrepLog) {
-    const dt = new Date(log.happened_at);
-    const yyyy = dt.getFullYear();
-    const mm = String(dt.getMonth() + 1).padStart(2, "0");
-    const dd = String(dt.getDate()).padStart(2, "0");
-    setEditingLog({
-      id: log.id,
-      rawContent: log.raw_content,
-      logType: log.log_type ?? "",
-      moodTag: log.mood_tag ?? "",
-      happenedDate: `${yyyy}-${mm}-${dd}`,
-    });
-  }
-
-  async function handleSaveLogEdit(e: FormEvent) {
-    e.preventDefault();
-    if (!editingLog) return;
-    const ok = await growth.editLog(editingLog.id, {
-      rawContent: editingLog.rawContent,
-      logType: editingLog.logType || null,
-      moodTag: editingLog.moodTag || null,
-      happenedAt: editingLog.happenedDate ? `${editingLog.happenedDate}T12:00:00` : undefined,
-    });
-    if (ok) setEditingLog(null);
-  }
 
   function openSupersede(mem: Memory) {
     setSuperseding({
@@ -114,8 +64,7 @@ export function GrowthMemoryPage({
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* 顶部双轻 Tab：「成长记录」｜「时光概览」 */}
+    <div className="flex flex-col gap-5 min-w-0">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="mode-tabs" role="tablist" aria-label="个人空间视图">
           <button
@@ -140,7 +89,7 @@ export function GrowthMemoryPage({
 
         <span className="text-xs text-subink">
           {activeTab === "journal"
-            ? "随手记录日常思考与突破，AI 提炼的记忆会安静地附在对应记录下方"
+            ? "随手记录日常思考与突破，项目、面试与认知演进自动汇入成长时间轴"
             : "回看一整年的成长热力图、自述与实测画像及认知演进"}
         </span>
       </div>
@@ -174,7 +123,7 @@ export function GrowthMemoryPage({
         <GrowthPortraitPanel activity={growth.activity} portrait={growth.portrait} />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* 左列（7/12）：首屏置顶写作框 + 成长时间轴 */}
+          {/* 左列（7/12）：首屏置顶写作框 + 全足迹聚合成长时间轴 */}
           <section className="lg:col-span-7 flex flex-col gap-5 min-w-0">
             <div className="bg-surface border border-hairline rounded-2xl p-5 shadow-sm flex flex-col gap-3.5">
               <div className="flex items-center justify-between gap-3">
@@ -184,231 +133,19 @@ export function GrowthMemoryPage({
               <LogComposer jds={jds} busy={growth.busy} onSubmit={growth.addLog} />
             </div>
 
-            {/* 成长时间轴 */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2">
-                  <h2 className="font-display text-base font-bold text-ink">成长时间轴</h2>
-                  <span className="px-2 py-0.5 rounded-full bg-sage text-ink font-mono text-xs font-semibold">
-                    {growth.logs.length}
-                  </span>
-                </div>
-                <span className="text-xs text-subink">按发生时间倒序</span>
-              </div>
-
-              {growth.logs.length === 0 ? (
-                <div className="empty-box">
-                  这里还是安静的空白页。在上方写下今天的第一条成长记录——无论是一句顿悟、代码推进还是情绪复盘，都会沉淀在这里。
-                </div>
-              ) : (
-                growth.logs.map(log => {
-                  const isEditingThis = editingLog?.id === log.id;
-                  const inlineMems = pendingMemoryByLogId.get(log.id) ?? [];
-                  const moodLabel =
-                    log.mood_tag && log.mood_tag in moodTagLabels
-                      ? moodTagLabels[log.mood_tag as MoodTag]
-                      : log.mood_tag;
-
-                  return (
-                    <article
-                      key={log.id}
-                      className="group bg-surface border border-hairline rounded-2xl p-4 shadow-sm flex flex-col gap-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {log.is_pinned && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-mint-soft text-mint-ink text-xs font-semibold">
-                              <IconPin size={11} />
-                              <span>高光</span>
-                            </span>
-                          )}
-                          {moodLabel && (
-                            <span className="px-2.5 py-0.5 rounded-full bg-mist border border-hairline text-ink text-xs font-medium">
-                              {moodLabel}
-                            </span>
-                          )}
-                          {log.log_type && (
-                            <span className="px-2.5 py-0.5 rounded-full bg-sage text-subink text-xs font-medium">
-                              {logTypeLabels[log.log_type]}
-                            </span>
-                          )}
-                          <span className="font-mono text-xs text-subink">
-                            {new Date(log.happened_at).toLocaleDateString()}
-                          </span>
-                          {(log.extraction_status === "PENDING" ||
-                            log.extraction_status === "PROCESSING") && (
-                            <span className="inline-flex items-center gap-1 text-xs text-subink">
-                              <IconSparkles size={11} className="text-mint-ink" />
-                              <span>正在整理记忆…</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                          <button
-                            type="button"
-                            className={`micro-icon-btn ${log.is_pinned ? "is-locked" : ""}`}
-                            disabled={growth.busy}
-                            onClick={() =>
-                              void growth.editLog(log.id, { isPinned: !log.is_pinned })
-                            }
-                            title={log.is_pinned ? "取消高光置顶" : "标记为高光"}
-                            aria-label={log.is_pinned ? "取消高光置顶" : "标记为高光"}
-                          >
-                            <IconPin size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            className="micro-icon-btn"
-                            disabled={growth.busy}
-                            onClick={() => (isEditingThis ? setEditingLog(null) : startEditLog(log))}
-                            title="编辑此记录"
-                            aria-label="编辑此记录"
-                          >
-                            <IconEdit size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            className="micro-icon-btn is-danger"
-                            disabled={growth.busy}
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  "删除这条成长记录？（已确认入库的长期记忆会保留）"
-                                )
-                              ) {
-                                void growth.removeLog(log.id);
-                              }
-                            }}
-                            title="删除此记录"
-                            aria-label="删除此记录"
-                          >
-                            <IconTrash size={13} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {!isEditingThis ? (
-                        <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
-                          {log.raw_content}
-                        </p>
-                      ) : (
-                        editingLog && (
-                          <form
-                            className="flex flex-col gap-2.5 pt-1"
-                            onSubmit={e => void handleSaveLogEdit(e)}
-                          >
-                            <textarea
-                              rows={4}
-                              required
-                              minLength={2}
-                              maxLength={4000}
-                              value={editingLog.rawContent}
-                              onChange={e =>
-                                setEditingLog(curr =>
-                                  curr ? { ...curr, rawContent: e.target.value } : null
-                                )
-                              }
-                              className="w-full rounded-xl border border-hairline bg-mist px-3 py-2 text-sm text-ink leading-relaxed focus:outline-none focus:border-forest"
-                            />
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <input
-                                  type="date"
-                                  aria-label="修改日期"
-                                  value={editingLog.happenedDate}
-                                  onChange={e =>
-                                    setEditingLog(curr =>
-                                      curr ? { ...curr, happenedDate: e.target.value } : null
-                                    )
-                                  }
-                                  className="rounded-full border border-hairline bg-mist px-3 py-1 text-xs font-mono text-ink"
-                                />
-                                <select
-                                  aria-label="修改状态"
-                                  value={editingLog.moodTag}
-                                  onChange={e =>
-                                    setEditingLog(curr =>
-                                      curr ? { ...curr, moodTag: e.target.value } : null
-                                    )
-                                  }
-                                  className="rounded-full border border-hairline bg-mist px-3 py-1 text-xs text-ink"
-                                >
-                                  <option value="">无状态</option>
-                                  {(Object.keys(moodTagLabels) as MoodTag[]).map(k => (
-                                    <option key={k} value={k}>
-                                      {moodTagLabels[k]}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  className="btn btn-ghost btn-sm"
-                                  onClick={() => setEditingLog(null)}
-                                >
-                                  取消
-                                </button>
-                                <button className="btn btn-mint btn-sm" disabled={growth.busy}>
-                                  保存修改
-                                </button>
-                              </div>
-                            </div>
-                          </form>
-                        )
-                      )}
-
-                      {/* AI 提炼长期记忆：就地轻确认卡片 */}
-                      {inlineMems.length > 0 && (
-                        <div className="pt-2 border-t border-hairline flex flex-col gap-2">
-                          {inlineMems.map(item => {
-                            if (item.kind !== "MEMORY") return null;
-                            return (
-                              <div
-                                key={item.id}
-                                className="rounded-xl bg-mist px-3.5 py-2.5 flex items-start justify-between gap-3 flex-wrap"
-                              >
-                                <div className="flex flex-col gap-1 min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 text-xs text-mint-ink font-medium">
-                                    <IconSparkles size={12} />
-                                    <span>
-                                      AI 提炼 · {memoryTypeLabels[item.payload.memory_type]}
-                                    </span>
-                                  </div>
-                                  <p className="text-xs text-ink leading-relaxed">
-                                    {item.payload.content}
-                                  </p>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    disabled={personaBusy}
-                                    onClick={() => onDecideMemory(item, "REJECT")}
-                                  >
-                                    忽略
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-mint btn-sm"
-                                    disabled={personaBusy}
-                                    onClick={() => onDecideMemory(item, "CONFIRM")}
-                                  >
-                                    <IconCheck size={13} />
-                                    <span>收进记忆库</span>
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </article>
-                  );
-                })
-              )}
-            </div>
+            <GrowthTimeline
+              logs={growth.logs}
+              projects={projects}
+              interviews={growth.interviews}
+              evolutions={growth.portrait?.evolutions ?? []}
+              jds={jds}
+              pendingCandidates={pendingCandidates}
+              busy={growth.busy}
+              personaBusy={personaBusy}
+              onEditLog={growth.editLog}
+              onRemoveLog={growth.removeLog}
+              onDecideMemory={onDecideMemory}
+            />
           </section>
 
           {/* 右列（5/12）：紧凑 16 周小热力图 + 语义检索 & 长期记忆 */}

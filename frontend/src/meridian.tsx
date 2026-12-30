@@ -46,7 +46,7 @@ function AuthenticatedWorkspace({
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(ONBOARDING_SKIP_KEY) === "1";
+      return sessionStorage.getItem(ONBOARDING_SKIP_KEY) === "1";
     } catch {
       return false;
     }
@@ -79,7 +79,7 @@ function AuthenticatedWorkspace({
   function dismissOnboarding() {
     setOnboardingDismissed(true);
     try {
-      localStorage.setItem(ONBOARDING_SKIP_KEY, "1");
+      sessionStorage.setItem(ONBOARDING_SKIP_KEY, "1");
     } catch {
       // ignore storage failure
     }
@@ -180,6 +180,7 @@ function AuthenticatedWorkspace({
             {room === "growth" && (
               <GrowthMemoryPage
                 growth={growth}
+                projects={projects}
                 jds={resume.jds}
                 pendingCandidates={pendingCandidates}
                 personaBusy={persona.busy}
@@ -203,6 +204,7 @@ function AuthenticatedWorkspace({
             {room === "interview" && (
               <MockInterviewPage
                 interview={interview}
+                history={growth.interviews}
                 version={resume.version}
                 jds={resume.jds}
                 spots={persona.state?.spots ?? []}

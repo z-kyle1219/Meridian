@@ -21,7 +21,16 @@ export function ProfileInputs({
       {visibleKeys.map(key => (
         <label className="field" key={key}>
           {profileLabels[key]}
-          {key === "target_directions" || key === "campus_experiences" ? (
+          {key === "bio" ? (
+            <textarea
+              name={key}
+              rows={2}
+              maxLength={240}
+              placeholder="用一句话介绍现在的自己、热爱的技术方向或阶段目标…"
+              value={draft[key] ?? ""}
+              onChange={e => onChange(key, e.target.value)}
+            />
+          ) : key === "target_directions" || key === "campus_experiences" ? (
             <textarea
               name={key}
               rows={3}
