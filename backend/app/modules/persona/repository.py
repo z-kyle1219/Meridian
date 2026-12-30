@@ -67,20 +67,22 @@ async def insert_candidate(
     item_key: str,
     revision: int,
     payload: dict,
+    target_id=None,
 ):
     return await db.scalar(
         text("""
             INSERT INTO profile_changes(
-                user_id, kind, source_type, source_id, item_key, base_revision, payload
+                user_id, kind, target_id, source_type, source_id, item_key, base_revision, payload
             )
             VALUES (
-                :uid, :kind, :source_type, :source, :item_key, :rev, CAST(:data AS jsonb)
+                :uid, :kind, :target_id, :source_type, :source, :item_key, :rev, CAST(:data AS jsonb)
             )
             RETURNING id
         """),
         dict(
             uid=user.user_id,
             kind=kind,
+            target_id=target_id,
             source_type=source_type,
             source=source_id,
             item_key=item_key,
@@ -88,6 +90,75 @@ async def insert_candidate(
             data=json.dumps(payload),
         ),
     )
+
+
+async def propose_candidate(
+    db,
+    user,
+    *,
+    kind: str,
+    source_type: str,
+    source_id,
+    item_key: str,
+    revision: int,
+    payload: dict,
+    target_id=None,
+) -> dict:
+    """Idempotently propose a profile_changes candidate keyed by (user_id, source_type, source_id, item_key)."""
+    existing = (
+        await db.execute(
+            text("""
+                SELECT id, kind, target_id, payload, confirmation_status, base_revision,
+                       source_type, source_id, item_key
+                FROM profile_changes
+                WHERE user_id=:uid AND source_type=:stype AND source_id=:sid AND item_key=:ikey
+            """),
+            {"uid": user.user_id, "stype": source_type, "sid": source_id, "ikey": item_key},
+        )
+    ).mappings().first()
+    if existing:
+        return dict(existing)
+
+    inserted = (
+        await db.execute(
+            text("""
+                INSERT INTO profile_changes(
+                    user_id, kind, target_id, source_type, source_id, item_key, base_revision, payload
+                )
+                VALUES (
+                    :uid, :kind, :target_id, :stype, :sid, :ikey, :rev, CAST(:data AS jsonb)
+                )
+                ON CONFLICT (user_id, source_type, source_id, item_key) DO NOTHING
+                RETURNING id, kind, target_id, payload, confirmation_status, base_revision,
+                          source_type, source_id, item_key
+            """),
+            {
+                "uid": user.user_id,
+                "kind": kind,
+                "target_id": target_id,
+                "stype": source_type,
+                "sid": source_id,
+                "ikey": item_key,
+                "rev": revision,
+                "data": json.dumps(payload),
+            },
+        )
+    ).mappings().first()
+    if inserted:
+        return dict(inserted)
+
+    row = (
+        await db.execute(
+            text("""
+                SELECT id, kind, target_id, payload, confirmation_status, base_revision,
+                       source_type, source_id, item_key
+                FROM profile_changes
+                WHERE user_id=:uid AND source_type=:stype AND source_id=:sid AND item_key=:ikey
+            """),
+            {"uid": user.user_id, "stype": source_type, "sid": source_id, "ikey": item_key},
+        )
+    ).mappings().one()
+    return dict(row)
 
 
 async def insert(db, user, source, revision, payload, source_type="INTAKE", item_key="profile"):

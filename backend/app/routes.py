@@ -35,6 +35,7 @@ from .modules.persona.schemas import (
     RepoStatus,
     ResumePreview,
     Spot,
+    SpotVerifyRequest,
     WorkspaceProfile,
 )
 
@@ -447,6 +448,16 @@ async def decide(db: DB, user: User, data: Batch) -> Profile:
 @router.get("/persona/spots")
 async def persona_spots(db: DB, user: User) -> list[Spot]:
     return await service.list_spots(db, user)
+
+
+@router.post("/persona/spots/{id}/verify", status_code=201)
+async def verify_persona_spot(
+    id: UUID,
+    db: DB,
+    user: User,
+    data: SpotVerifyRequest | None = None,
+) -> service.Candidate:
+    return await service.propose_spot_verify(db, user, id, data or SpotVerifyRequest())
 
 
 class PersonaLogRoute(APIRoute):

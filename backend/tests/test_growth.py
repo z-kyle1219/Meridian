@@ -625,3 +625,235 @@ def test_growth_portrait_self_vs_verified_empty_and_evolution_chain(client, monk
     assert verified_portrait["verified"]["average_score"] == 88
     assert verified_portrait["verified"]["status_label"] != "暂无实测"
     assert len(verified_portrait["verified"]["passed_skills"]) >= 1
+
+
+def _seed_confirmed_spot(client, headers, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+
+    async def fake_opening(_prompt: str, payload: dict) -> dict:
+        return {"question": f"请深入说明你在「{payload['topic']}」中的关键实现细节。"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", fake_opening)
+
+    proj = client.post(
+        "persona/projects",
+        headers=headers,
+        json={
+            "name": "分布式任务调度器",
+            "description": "基于 Redis 与 PostgreSQL 的任务调度",
+            "tech_stack": ["Redis", "PostgreSQL"],
+            "actions": ["设计高可用调度锁与重试队列"],
+        },
+    )
+    assert proj.status_code == 201
+    rev = client.get("persona", headers=headers).json()["revision"]
+    assert client.post(
+        "persona/decisions",
+        headers=headers,
+        json={"revision": rev, "decisions": [{"id": proj.json()["candidate"]["id"], "kind": "PROJECT", "action": "CONFIRM"}]},
+    ).status_code == 200
+
+    ver = client.post("resumes", headers=headers, json={"resume_type": "MASTER"})
+    assert ver.status_code == 201
+    sess = client.post(
+        "interviews",
+        headers=headers,
+        json={"session_mode": "BASELINE_AUDIT", "resume_version_id": ver.json()["id"]},
+    )
+    assert sess.status_code == 201
+    sid = sess.json()["id"]
+    assert client.post(
+        f"interviews/{sid}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "不会"},
+    ).status_code == 202
+    _poll_until(
+        lambda: s if (s := client.get(f"interviews/{sid}", headers=headers).json())["turns"][0]["critic_verdict"] is not None else None
+    )
+    assert client.post(f"interviews/{sid}/end", headers=headers).status_code == 200
+    _poll_until(
+        lambda: s if (s := client.get(f"interviews/{sid}", headers=headers).json())["extraction_status"] == "DONE" else None
+    )
+    queue = client.get("persona/candidates", headers=headers).json()
+    spot_cand = next(c for c in queue["candidates"] if c["kind"] == "BLIND_SPOT")
+    assert client.post(
+        "persona/decisions",
+        headers=headers,
+        json={"revision": queue["revision"], "decisions": [{"id": spot_cand["id"], "kind": "BLIND_SPOT", "action": "CONFIRM"}]},
+    ).status_code == 200
+    return client.get("persona/spots", headers=headers).json()[0]
+
+
+def test_regression_drill_full_lifecycle_pass_to_mastered_and_portrait_sync(client, monkeypatch, tmp_path):
+    _, headers = register(client)
+    _, other = register(client)
+    spot = _seed_confirmed_spot(client, headers, monkeypatch, tmp_path)
+    spot_id = spot["id"]
+    assert spot["status"] == "UNRESOLVED"
+
+    # Cannot start REGRESSION_DRILL before spot is VERIFYING
+    pre_drill = client.post(
+        "interviews",
+        headers=headers,
+        json={"session_mode": "REGRESSION_DRILL", "spot_ids": [spot_id]},
+    )
+    assert pre_drill.status_code == 422
+
+    # Tenant isolation on verify endpoint
+    assert client.post(f"persona/spots/{spot_id}/verify", headers=other, json={}).status_code == 404
+
+    # 1. Propose VERIFYING -> confirm -> spot enters VERIFYING
+    verify_req = client.post(
+        f"persona/spots/{spot_id}/verify",
+        headers=headers,
+        json={"note": "已复盘分布式锁续期与时钟漂移边界"},
+    )
+    assert verify_req.status_code == 201
+    verify_cand = verify_req.json()
+    assert verify_cand["kind"] == "SPOT_UPDATE"
+    assert verify_cand["payload"]["target_status"] == "VERIFYING"
+
+    rev_before = client.get("persona", headers=headers).json()["revision"]
+    confirm_verify = client.post(
+        "persona/decisions",
+        headers=headers,
+        json={
+            "revision": rev_before,
+            "decisions": [{"id": verify_cand["id"], "kind": "SPOT_UPDATE", "action": "CONFIRM"}],
+        },
+    )
+    assert confirm_verify.status_code == 200
+    assert confirm_verify.json()["revision"] == rev_before + 1
+    assert client.get("persona/spots", headers=headers).json()[0]["status"] == "VERIFYING"
+
+    # 2. Start REGRESSION_DRILL without resume_version_id
+    async def fake_drill_llm(_prompt: str, payload: dict) -> dict:
+        if "answer" in payload:
+            return {
+                "result": "PASS",
+                "is_rote": False,
+                "score": 92,
+                "diagnosis": "对锁续期、fencing token 与故障切换均给出可验证细节",
+                "evidence": [],
+            }
+        return {"question": f"回归复测：针对「{payload['topic']}」，如何防止锁过期导致的并发双写？"}
+
+    monkeypatch.setattr(llm_gateway, "interview_json", fake_drill_llm)
+
+    drill = client.post(
+        "interviews",
+        headers=headers,
+        json={"session_mode": "REGRESSION_DRILL", "spot_ids": [spot_id]},
+    )
+    assert drill.status_code == 201
+    drill_body = drill.json()
+    assert drill_body["resume_version_id"] is None
+    assert drill_body["initial_topics"] == [spot["skill_tag"]]
+    assert drill_body["target_spot_ids"] == [spot_id]
+    drill_id = drill_body["id"]
+
+    # Answer and finish drill
+    assert client.post(
+        f"interviews/{drill_id}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "采用看门狗续期配合单调递增 fencing token，存储层校验 token 防止过期写覆盖。"},
+    ).status_code == 202
+    _poll_until(
+        lambda: s if (s := client.get(f"interviews/{drill_id}", headers=headers).json())["turns"][0]["critic_verdict"] is not None else None
+    )
+    assert client.post(f"interviews/{drill_id}/end", headers=headers).status_code == 200
+    _poll_until(
+        lambda: s if (s := client.get(f"interviews/{drill_id}", headers=headers).json())["extraction_status"] == "DONE" else None
+    )
+
+    # Unconfirmed mastery must NOT leak into formal blind_spots
+    assert client.get("persona/spots", headers=headers).json()[0]["status"] == "VERIFYING"
+
+    queue_after = client.get("persona/candidates", headers=headers).json()
+    master_cand = next(
+        c
+        for c in queue_after["candidates"]
+        if c["kind"] == "SPOT_UPDATE" and c["payload"]["target_status"] == "MASTERED"
+    )
+    assert master_cand["payload"]["resolved_by_source_id"] == drill_id
+
+    # Confirm MASTERED -> spot gains resolved_at & portrait updates mastered count
+    confirm_master = client.post(
+        "persona/decisions",
+        headers=headers,
+        json={
+            "revision": queue_after["revision"],
+            "decisions": [{"id": master_cand["id"], "kind": "SPOT_UPDATE", "action": "CONFIRM"}],
+        },
+    )
+    assert confirm_master.status_code == 200
+    mastered_spot = client.get("persona/spots", headers=headers).json()[0]
+    assert mastered_spot["status"] == "MASTERED"
+    assert mastered_spot["resolved_at"] is not None
+    assert "复测通过" in (mastered_spot["resolution_note"] or "")
+
+    portrait = client.get("persona/portrait", headers=headers).json()
+    assert portrait["verified"]["mastered_spots_count"] == 1
+    assert portrait["verified"]["unresolved_spots_count"] == 0
+
+    # Re-verifying an already MASTERED spot returns 409
+    assert client.post(f"persona/spots/{spot_id}/verify", headers=headers, json={}).status_code == 409
+
+
+def test_regression_drill_failure_keeps_verifying_and_dirty_inputs_422(client, monkeypatch, tmp_path):
+    _, headers = register(client)
+    spot = _seed_confirmed_spot(client, headers, monkeypatch, tmp_path)
+    spot_id = spot["id"]
+
+    # Move spot to VERIFYING
+    v = client.post(f"persona/spots/{spot_id}/verify", headers=headers, json={})
+    assert v.status_code == 201
+    rev = client.get("persona", headers=headers).json()["revision"]
+    assert client.post(
+        "persona/decisions",
+        headers=headers,
+        json={"revision": rev, "decisions": [{"id": v.json()["id"], "kind": "SPOT_UPDATE", "action": "CONFIRM"}]},
+    ).status_code == 200
+
+    # Dirty inputs: empty spot_ids, JD attached to REGRESSION_DRILL, missing resume on BASELINE_AUDIT
+    assert client.post(
+        "interviews",
+        headers=headers,
+        json={"session_mode": "REGRESSION_DRILL", "spot_ids": []},
+    ).status_code == 422
+    assert client.post(
+        "interviews",
+        headers=headers,
+        json={"session_mode": "REGRESSION_DRILL", "spot_ids": [spot_id], "target_jd_id": str(uuid4())},
+    ).status_code == 422
+    assert client.post(
+        "interviews",
+        headers=headers,
+        json={"session_mode": "BASELINE_AUDIT"},
+    ).status_code == 422
+
+    # Start drill and fail (SKIP) -> spot stays VERIFYING and NO MASTERED candidate is proposed
+    drill = client.post(
+        "interviews",
+        headers=headers,
+        json={"session_mode": "REGRESSION_DRILL", "spot_ids": [spot_id]},
+    )
+    assert drill.status_code == 201
+    drill_id = drill.json()["id"]
+    assert client.post(
+        f"interviews/{drill_id}/answers",
+        headers=headers | {"Idempotency-Key": str(uuid4())},
+        json={"turn_index": 1, "user_answer": "不会"},
+    ).status_code == 202
+    _poll_until(
+        lambda: s if (s := client.get(f"interviews/{drill_id}", headers=headers).json())["turns"][0]["critic_verdict"] is not None else None
+    )
+    assert client.post(f"interviews/{drill_id}/end", headers=headers).status_code == 200
+    _poll_until(
+        lambda: s if (s := client.get(f"interviews/{drill_id}", headers=headers).json())["extraction_status"] == "DONE" else None
+    )
+
+    cands = client.get("persona/candidates", headers=headers).json()["candidates"]
+    assert not any(c["kind"] == "SPOT_UPDATE" for c in cands)
+    assert client.get("persona/spots", headers=headers).json()[0]["status"] == "VERIFYING"

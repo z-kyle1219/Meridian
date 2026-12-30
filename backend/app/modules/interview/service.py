@@ -50,7 +50,7 @@ _FOLLOWUP_PROMPT = (
 
 
 async def get(db, actor, session_id, *, lock=False):
-    query = """SELECT id, session_mode, resume_version_id, target_jd_id, initial_topics,
+    query = """SELECT id, session_mode, resume_version_id, target_jd_id, target_spot_ids, initial_topics,
         started_at, ended_at, extraction_status, overall_score, summary
         FROM mock_sessions WHERE user_id=:uid AND id=:id"""
     row = (await db.execute(text(query + (" FOR UPDATE" if lock else "")),
@@ -179,7 +179,59 @@ def _sanitize_verdict(raw: object) -> Verdict:
 
 
 async def start(db, actor, data):
-    targeted = data.session_mode == "JD_TARGETED"
+    mode = data.session_mode
+    targeted = mode == "JD_TARGETED"
+    regression = mode == "REGRESSION_DRILL"
+
+    if regression:
+        if data.target_jd_id is not None:
+            raise HTTPException(422, "盲区复测无需选择目标岗位")
+        if not data.spot_ids:
+            raise HTTPException(422, "盲区复测请至少选择 1 个处于复测中（VERIFYING）的盲区")
+        unique_spot_ids = list(dict.fromkeys(data.spot_ids))
+        version = await resume.get_version(db, actor, data.resume_version_id) if data.resume_version_id else None
+        project_ids = {item.project_id for item in version.items if item.project_id} if version else set()
+        context = await persona.get_context(db, actor, list(project_ids) if project_ids else None)
+        verifying_by_id = {spot.id: spot for spot in context.spots if spot.status == "VERIFYING"}
+        selected_spots = [verifying_by_id.get(sid) for sid in unique_spot_ids]
+        if any(spot is None for spot in selected_spots):
+            raise HTTPException(422, "仅可对已确认并处于复测中（VERIFYING）的盲区开启专项复测")
+        topics = list(dict.fromkeys(spot.skill_tag for spot in selected_spots if spot is not None))[:4]
+        facts = [fact.content for fact in context.code if not project_ids or fact.project_id in project_ids][:8]
+        first_question = await _generate_opening_question(
+            topics[0],
+            mode,
+            _project_summaries(context, project_ids),
+            facts,
+            spot=selected_spots[0],
+            jd_title=None,
+        )
+        sid = uuid4()
+        await db.execute(text("""
+            INSERT INTO mock_sessions (
+                id, user_id, session_mode, resume_version_id, target_jd_id,
+                target_spot_ids, langgraph_thread_id, initial_topics
+            )
+            VALUES (
+                :id, :uid, :mode, :resume, NULL,
+                CAST(:spot_ids AS jsonb), :thread, CAST(:topics AS jsonb)
+            )
+        """), {
+            "id": sid,
+            "uid": actor.user_id,
+            "mode": mode,
+            "resume": data.resume_version_id,
+            "spot_ids": json.dumps([str(s) for s in unique_spot_ids]),
+            "thread": str(sid),
+            "topics": json.dumps(topics),
+        })
+        await _insert_question(db, sid, 1, topics[0], 1, first_question)
+        return await get(db, actor, sid)
+
+    if data.spot_ids:
+        raise HTTPException(422, "仅盲区专项复测模式可指定 spot_ids")
+    if data.resume_version_id is None:
+        raise HTTPException(422, "摸底面与岗位面必须选择一份简历版本")
     if targeted != bool(data.target_jd_id):
         raise HTTPException(422, "岗位面必须选择目标岗位，摸底面请选择无岗位")
     version = await resume.get_version(db, actor, data.resume_version_id)
@@ -212,7 +264,7 @@ async def start(db, actor, data):
     matched_spot = next((spot for spot in spots if spot.skill_tag == topics[0]), None)
     first_question = await _generate_opening_question(
         topics[0],
-        data.session_mode,
+        mode,
         _project_summaries(context, project_ids),
         facts,
         spot=matched_spot,
@@ -220,9 +272,15 @@ async def start(db, actor, data):
     )
     sid = uuid4()
     await db.execute(text("""
-        INSERT INTO mock_sessions (id,user_id,session_mode,resume_version_id,target_jd_id,langgraph_thread_id,initial_topics)
-        VALUES (:id,:uid,:mode,:resume,:jd,:thread,CAST(:topics AS jsonb))
-    """), {"id": sid, "uid": actor.user_id, "mode": data.session_mode, "resume": data.resume_version_id,
+        INSERT INTO mock_sessions (
+            id, user_id, session_mode, resume_version_id, target_jd_id,
+            target_spot_ids, langgraph_thread_id, initial_topics
+        )
+        VALUES (
+            :id, :uid, :mode, :resume, :jd,
+            '[]'::jsonb, :thread, CAST(:topics AS jsonb)
+        )
+    """), {"id": sid, "uid": actor.user_id, "mode": mode, "resume": data.resume_version_id,
            "jd": data.target_jd_id, "thread": str(sid), "topics": json.dumps(topics)})
     await _insert_question(db, sid, 1, topics[0], 1, first_question)
     return await get(db, actor, sid)
@@ -472,31 +530,100 @@ async def extract_review(factory, actor, sid, *, redis_client=None) -> bool:
 
     try:
         async with factory() as db:
+            session = await get(db, actor, sid)
             review = await get_review(db, actor, sid)
-        proposals = _derive_blind_spot_proposals(review)
+            context = await persona.get_context(db, actor) if session.session_mode == "REGRESSION_DRILL" else None
+
         last_turn_index = review.turns[-1].turn_index if review.turns else 1
 
-        async with factory.begin() as db:
-            for item_key, payload in proposals:
-                await persona.propose(
-                    db,
-                    actor,
-                    Evidence(source_type="INTERVIEW_REVIEW", source_id=sid, item_key=item_key),
-                    "BLIND_SPOT",
-                    payload,
+        if session.session_mode == "REGRESSION_DRILL":
+            spot_by_id = {spot.id: spot for spot in (context.spots if context else [])}
+            master_proposals: list[tuple[str, dict]] = []
+            for target_spot_id in session.target_spot_ids:
+                spot = spot_by_id.get(target_spot_id)
+                if spot is None or spot.status != "VERIFYING":
+                    continue
+                judged = [
+                    t
+                    for t in review.turns
+                    if t.skill_topic == spot.skill_tag and t.verdict is not None
+                ]
+                if not judged:
+                    continue
+                all_passed = all(
+                    t.verdict is not None
+                    and t.verdict.result == "PASS"
+                    and (t.verdict.score is None or t.verdict.score >= 60)
+                    for t in judged
                 )
-            updated = await db.scalar(
-                text("""
-                    UPDATE mock_sessions
-                    SET extraction_status = 'DONE',
-                        extraction_lease_until = NULL
-                    WHERE user_id = :uid
-                      AND id = :sid
-                      AND extraction_attempts = :attempt
-                    RETURNING id
-                """),
-                {"uid": actor.user_id, "sid": sid, "attempt": attempt},
-            )
+                if not all_passed:
+                    continue
+                scores = [t.verdict.score for t in judged if t.verdict and t.verdict.score is not None]
+                avg_score = round(sum(scores) / len(scores)) if scores else None
+                note = (
+                    f"盲区专项复测通过（均分 {avg_score} 分，共 {len(judged)} 轮 PASS）"
+                    if avg_score is not None
+                    else f"盲区专项复测通过（共 {len(judged)} 轮 PASS）"
+                )
+                master_proposals.append(
+                    (
+                        f"master:{target_spot_id}",
+                        {
+                            "spot_id": str(target_spot_id),
+                            "skill_tag": spot.skill_tag,
+                            "from_status": "VERIFYING",
+                            "target_status": "MASTERED",
+                            "resolved_by_source_type": "INTERVIEW_REVIEW",
+                            "resolved_by_source_id": str(sid),
+                            "note": note,
+                        },
+                    )
+                )
+
+            async with factory.begin() as db:
+                for item_key, payload in master_proposals:
+                    await persona.propose(
+                        db,
+                        actor,
+                        Evidence(source_type="INTERVIEW_REVIEW", source_id=sid, item_key=item_key),
+                        "SPOT_UPDATE",
+                        payload,
+                    )
+                updated = await db.scalar(
+                    text("""
+                        UPDATE mock_sessions
+                        SET extraction_status = 'DONE',
+                            extraction_lease_until = NULL
+                        WHERE user_id = :uid
+                          AND id = :sid
+                          AND extraction_attempts = :attempt
+                        RETURNING id
+                    """),
+                    {"uid": actor.user_id, "sid": sid, "attempt": attempt},
+                )
+        else:
+            proposals = _derive_blind_spot_proposals(review)
+            async with factory.begin() as db:
+                for item_key, payload in proposals:
+                    await persona.propose(
+                        db,
+                        actor,
+                        Evidence(source_type="INTERVIEW_REVIEW", source_id=sid, item_key=item_key),
+                        "BLIND_SPOT",
+                        payload,
+                    )
+                updated = await db.scalar(
+                    text("""
+                        UPDATE mock_sessions
+                        SET extraction_status = 'DONE',
+                            extraction_lease_until = NULL
+                        WHERE user_id = :uid
+                          AND id = :sid
+                          AND extraction_attempts = :attempt
+                        RETURNING id
+                    """),
+                    {"uid": actor.user_id, "sid": sid, "attempt": attempt},
+                )
         if updated is not None:
             await redis_bus.publish_interview_event(redis_client, sid, "review_ready", last_turn_index)
             return True
@@ -543,10 +670,10 @@ async def process(factory, actor, sid, *, redis_client=None, arq_pool=None):
             or turn.eval_attempts >= MAX_EVAL_ATTEMPTS
         ):
             return
-        version = await resume.get_version(db, actor, session.resume_version_id)
-        projects = {item.project_id for item in version.items if item.project_id}
-        context = await persona.get_context(db, actor, list(projects)) if projects else None
-    facts = [fact for fact in context.code if fact.project_id in projects][:12] if context else []
+        version = await resume.get_version(db, actor, session.resume_version_id) if session.resume_version_id else None
+        projects = {item.project_id for item in version.items if item.project_id} if version else set()
+        context = await persona.get_context(db, actor, list(projects) if projects else None)
+    facts = [fact for fact in context.code if not projects or fact.project_id in projects][:12] if context else []
     project_summaries = _project_summaries(context, projects)
     payload = {
         "topic": turn.skill_topic,

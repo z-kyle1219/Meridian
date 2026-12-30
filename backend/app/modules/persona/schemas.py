@@ -115,6 +115,7 @@ class Evidence(DTO):
         "INTERVIEW_REVIEW",
         "PREP_LOG",
         "MEMORY_CHANGE",
+        "SPOT_VERIFY",
     ]
     source_id: UUID
     item_key: str
@@ -187,6 +188,10 @@ class BlindSpotPatch(DTO):
         return self
 
 
+class SpotVerifyRequest(DTO):
+    note: str | None = Field(None, min_length=1, max_length=500)
+
+
 class Spot(DTO):
     id: UUID
     skill_tag: str
@@ -197,6 +202,8 @@ class Spot(DTO):
     failure_quote: str = ""
     expected_standard: str
     action_item: str
+    resolved_at: datetime | None = None
+    resolution_note: str | None = None
     evidence: Evidence
 
 
@@ -359,7 +366,15 @@ class Context(DTO):
 
 class Candidate(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT", "MEMORY", "MEMORY_CHANGE"]
+    kind: Literal[
+        "PROFILE",
+        "PROJECT",
+        "REPO_SCAN",
+        "BLIND_SPOT",
+        "MEMORY",
+        "MEMORY_CHANGE",
+        "SPOT_UPDATE",
+    ]
     evidence: Evidence
     payload: dict
     confirmation_status: Literal["PENDING_USER"]
@@ -399,13 +414,21 @@ class ChatEnvelope(DTO):
 
 class Decision(DTO):
     id: UUID
-    kind: Literal["PROFILE", "PROJECT", "REPO_SCAN", "BLIND_SPOT", "MEMORY", "MEMORY_CHANGE"]
+    kind: Literal[
+        "PROFILE",
+        "PROJECT",
+        "REPO_SCAN",
+        "BLIND_SPOT",
+        "MEMORY",
+        "MEMORY_CHANGE",
+        "SPOT_UPDATE",
+    ]
     action: Literal["CONFIRM", "REJECT"]
     edited_payload: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def validate_payload_by_kind(self):
-        if self.kind in {"REPO_SCAN", "MEMORY_CHANGE"} and self.edited_payload is not None:
+        if self.kind in {"REPO_SCAN", "MEMORY_CHANGE", "SPOT_UPDATE"} and self.edited_payload is not None:
             raise ValueError("此类型候选不可直接编辑")
         if self.action == "REJECT":
             if self.edited_payload is not None:

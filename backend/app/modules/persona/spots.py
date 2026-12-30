@@ -1,5 +1,7 @@
 from typing import Any
+from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import text
 
 
@@ -165,7 +167,8 @@ async def confirmed(db, user, *, active_only: bool = False, skill_tags=None) -> 
     query = """
         SELECT id, skill_tag, category, status, severity, hit_count,
                source_type, source_id, item_key,
-               failure_quote, expected_standard, action_item
+               failure_quote, expected_standard, action_item,
+               resolved_at, resolution_note
         FROM blind_spots
         WHERE user_id=:uid AND confirmation_status='CONFIRMED'
     """
@@ -180,3 +183,74 @@ async def confirmed(db, user, *, active_only: bool = False, skill_tags=None) -> 
     query += " ORDER BY severity DESC, created_at ASC, id ASC"
     rows = (await db.execute(text(query), params)).mappings().all()
     return [dict(r) for r in rows]
+
+
+async def get_confirmed(db, user, spot_id, *, lock: bool = False) -> dict[str, Any]:
+    query = """
+        SELECT id, skill_tag, category, status, severity, hit_count,
+               source_type, source_id, item_key,
+               failure_quote, expected_standard, action_item,
+               resolved_at, resolution_note
+        FROM blind_spots
+        WHERE user_id=:uid AND id=:id AND confirmation_status='CONFIRMED'
+    """
+    if lock:
+        query += " FOR UPDATE"
+    row = (await db.execute(text(query), {"uid": user.user_id, "id": spot_id})).mappings().first()
+    if not row:
+        raise HTTPException(404, "知识盲区不存在")
+    return dict(row)
+
+
+async def apply_status_update(db, user, payload: dict[str, Any]) -> UUID:
+    spot_id = UUID(str(payload["spot_id"]))
+    target_status = str(payload.get("target_status") or "").strip().upper()
+    row = await get_confirmed(db, user, spot_id, lock=True)
+    current = row["status"]
+
+    if target_status == "VERIFYING":
+        if current == "MASTERED":
+            raise HTTPException(409, "该盲区已掌握，无需重复复测")
+        if current == "RETRACTED":
+            raise HTTPException(409, "该盲区已撤回，无法进入复测")
+        await db.execute(
+            text("""
+                UPDATE blind_spots
+                SET status='VERIFYING',
+                    resolution_note=COALESCE(:note, resolution_note),
+                    updated_at=now()
+                WHERE user_id=:uid AND id=:id
+            """),
+            {"uid": user.user_id, "id": spot_id, "note": payload.get("note")},
+        )
+        return spot_id
+
+    if target_status == "MASTERED":
+        if current != "VERIFYING":
+            raise HTTPException(409, "仅处于复测中（VERIFYING）的盲区可标记为已掌握")
+        src_type = payload.get("resolved_by_source_type")
+        src_id = payload.get("resolved_by_source_id")
+        if not src_type or not src_id:
+            raise HTTPException(422, "标记已掌握必须提供复测证据来源")
+        await db.execute(
+            text("""
+                UPDATE blind_spots
+                SET status='MASTERED',
+                    resolved_by_source_type=:stype,
+                    resolved_by_source_id=:sid,
+                    resolution_note=:note,
+                    resolved_at=now(),
+                    updated_at=now()
+                WHERE user_id=:uid AND id=:id
+            """),
+            {
+                "uid": user.user_id,
+                "id": spot_id,
+                "stype": str(src_type),
+                "sid": UUID(str(src_id)),
+                "note": payload.get("note") or "盲区专项复测通过",
+            },
+        )
+        return spot_id
+
+    raise HTTPException(422, f"不支持的盲区状态变更: {target_status}")

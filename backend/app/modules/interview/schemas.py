@@ -12,9 +12,10 @@ class DTO(BaseModel):
 
 
 class Start(DTO):
-    session_mode: Literal["BASELINE_AUDIT", "JD_TARGETED"]
-    resume_version_id: UUID
+    session_mode: Literal["BASELINE_AUDIT", "JD_TARGETED", "REGRESSION_DRILL"]
+    resume_version_id: UUID | None = None
     target_jd_id: UUID | None = None
+    spot_ids: list[UUID] = Field(default_factory=list, max_length=4)
 
 
 class Answer(DTO):
@@ -45,9 +46,10 @@ class Turn(DTO):
 
 class Session(DTO):
     id: UUID
-    session_mode: Literal["BASELINE_AUDIT", "JD_TARGETED"]
-    resume_version_id: UUID
-    target_jd_id: UUID | None
+    session_mode: Literal["BASELINE_AUDIT", "JD_TARGETED", "REGRESSION_DRILL"]
+    resume_version_id: UUID | None = None
+    target_jd_id: UUID | None = None
+    target_spot_ids: list[UUID] = Field(default_factory=list)
     initial_topics: list[str]
     started_at: datetime
     ended_at: datetime | None = None
@@ -75,7 +77,7 @@ class Review(DTO):
 
 class SessionSummary(DTO):
     id: UUID
-    session_mode: Literal["BASELINE_AUDIT", "JD_TARGETED"]
+    session_mode: Literal["BASELINE_AUDIT", "JD_TARGETED", "REGRESSION_DRILL"]
     started_at: datetime
     ended_at: datetime | None = None
     overall_score: int | None = None

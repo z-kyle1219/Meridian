@@ -42,6 +42,7 @@ from .schemas import (
     ResumePreview,
     SelfReportedPortrait,
     Spot,
+    SpotVerifyRequest,
     VerifiedPortrait,
 )
 
@@ -364,7 +365,54 @@ async def propose(db, user, evidence: Evidence, kind: str, payload: dict[str, An
         return await spot_repo.propose(db, user, evidence, validated)
     if kind == "MEMORY":
         return await memory_repo.propose(db, user, evidence, payload)
+    if kind == "SPOT_UPDATE":
+        profile = await get_profile(db, user, lock=False)
+        target_id = payload.get("spot_id")
+        return await repo.propose_candidate(
+            db,
+            user,
+            kind="SPOT_UPDATE",
+            source_type=evidence.source_type,
+            source_id=evidence.source_id,
+            item_key=evidence.item_key,
+            revision=profile.revision,
+            payload=payload,
+            target_id=target_id,
+        )
     raise HTTPException(422, f"不支持的提议类型: {kind}")
+
+
+async def propose_spot_verify(db, user, spot_id, data: SpotVerifyRequest) -> Candidate:
+    profile = await get_profile(db, user, lock=True)
+    spot = await spot_repo.get_confirmed(db, user, spot_id, lock=True)
+    if spot["status"] == "MASTERED":
+        raise HTTPException(409, "该盲区已掌握，无需再次申请复测")
+    if spot["status"] == "RETRACTED":
+        raise HTTPException(409, "该盲区已撤回，无法申请复测")
+    if spot["status"] == "VERIFYING":
+        raise HTTPException(409, "该盲区已处于复测中，可直接开启盲区专项复测")
+
+    source = uuid4()
+    payload: dict[str, Any] = {
+        "spot_id": str(spot_id),
+        "skill_tag": spot["skill_tag"],
+        "from_status": spot["status"],
+        "target_status": "VERIFYING",
+        "note": data.note or "完成针对性复盘，申请进入盲区专项复测",
+    }
+    candidate_id = await repo.insert_candidate(
+        db,
+        user,
+        kind="SPOT_UPDATE",
+        source_type="SPOT_VERIFY",
+        source_id=source,
+        item_key=f"verify:{spot_id}",
+        revision=profile.revision,
+        payload=payload,
+        target_id=spot_id,
+    )
+    row = (await repo.pending(db, user, [candidate_id]))[0]
+    return Candidate.model_validate(dict(row))
 
 
 async def create_log(db, user, data: LogCreate) -> PrepLog:
@@ -460,7 +508,10 @@ async def get_activity(
             buckets[day]["interview_count"] += 1
             total_interviews += 1
             if len(buckets[day]["highlights"]) < 4:
-                mode_label = "岗位面" if sess.session_mode == "JD_TARGETED" else "摸底面"
+                mode_label = {
+                    "JD_TARGETED": "岗位面",
+                    "REGRESSION_DRILL": "盲区复测",
+                }.get(sess.session_mode, "摸底面")
                 score_text = f"（{sess.overall_score}分）" if sess.overall_score is not None else ""
                 buckets[day]["highlights"].append(f"模拟面试 · {mode_label}{score_text}")
 
@@ -578,6 +629,8 @@ def _row_to_spot(row: dict[str, Any]) -> Spot:
         failure_quote=row["failure_quote"],
         expected_standard=row["expected_standard"],
         action_item=row["action_item"],
+        resolved_at=row.get("resolved_at"),
+        resolution_note=row.get("resolution_note"),
         evidence=Evidence(
             source_type=row["source_type"],
             source_id=row["source_id"],
@@ -660,6 +713,14 @@ async def decide(db, user, batch: Batch) -> Profile:
             continue
         if decision.action == "REJECT":
             await repo.resolve(db, user, row_id, "REJECTED", payload)
+            continue
+
+        if row_kind == "SPOT_UPDATE":
+            if decision.edited_payload is not None:
+                raise HTTPException(422, "盲区状态变更候选不可直接编辑")
+            target_spot_id = await spot_repo.apply_status_update(db, user, payload)
+            await repo.resolve(db, user, row_id, "CONFIRMED", payload, target_id=target_spot_id)
+            confirmed_any = True
             continue
 
         if row["base_revision"] != profile.revision:
