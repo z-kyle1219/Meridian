@@ -21,7 +21,7 @@
 |---|---|---|---|
 | **迁移校验** · Alembic 单 Head 校验 | PASS | 独立测试库 `meridian_test` 确认单 Head `0012_memory_embed_changes (head)`（本切片无 DDL 迁移变更；上一迁移 `0012_memory_embed_changes → 0011_prep_logs_and_memories → 0012_memory_embed_changes` 已通过） | `testing/runs/latest-alembic.log` |
 | **L1 + L2** · Pytest 全量契约集 | PASS | `39 passed, 2 skipped in 35.30s`（含新增 P2-4 契约用例：跨零点时区边界分桶 `Asia/Shanghai` vs `UTC`、非法 IANA 时区与越界 `days` 的 422 拦截、零面试诚实展示「暂无实测」、记忆替代演进链与完成面试后的实测分数联动） | `testing/runs/latest-pytest.log` |
-| **L3** · 前端构建、静态红线与实屏验证 | PASS | `tsc --noEmit && vite build` 退出码 `0`（2280 modules）；静态架构红线 `0 violations`；前后端服务重启后已由用户实屏验证 | `testing/runs/latest-frontend-build.log` |
+| **L3** · 前端构建、静态红线与实屏验证 | PASS | `tsc --noEmit && vite build` 退出码 `0`；静态架构红线 `0 violations`；热力图已升级为 GitHub 原生 52 周正方形日历网格（Sun–Sat 对齐、月份/周几坐标轴、5 阶绿色四分位色阶） | `testing/runs/latest-frontend-build.log` |
 | **L4** · 真依赖端到端冒烟 | PASS | 真实 DeepSeek 微日记抽取、模拟面试与 JD → 中文 PDF 冒烟历史记录完整（本切片为纯确定性聚合逻辑，不引入新外部真依赖） | `testing/runs/latest-live-smoke.log` |
 
 ---

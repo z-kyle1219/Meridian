@@ -34,7 +34,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
       const [logRows, memRows, actSummary, growthPortrait] = await Promise.all([
         personaApi.listPrepLogs(token),
         personaApi.listMemories(token, q),
-        personaApi.fetchActivity(token, tz, 84),
+        personaApi.fetchActivity(token, tz, 365),
         personaApi.fetchGrowthPortrait(token),
       ]);
       setLogs(logRows);

@@ -18,6 +18,14 @@
   --color-rose: #b91c1c;
   --color-rose-soft: #fee2e2;
 
+  /* GitHub-style 5-level activity heatmap ramp */
+  --heatmap-0: #ebedf0;
+  --heatmap-1: #9be9a8;
+  --heatmap-2: #40c463;
+  --heatmap-3: #30a14e;
+  --heatmap-4: #216e39;
+  --heatmap-border: rgba(27, 31, 35, 0.06);
+
   /* Surfaces */
   --surface-mist: #f4f8f6;
   --surface-sage: #e9f2ed;

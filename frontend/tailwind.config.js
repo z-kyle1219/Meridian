@@ -21,6 +21,12 @@ export default {
         ink: "var(--text-ink)",
         subink: "var(--text-subink)",
         hairline: "var(--border-hairline)",
+        "heat-0": "var(--heatmap-0)",
+        "heat-1": "var(--heatmap-1)",
+        "heat-2": "var(--heatmap-2)",
+        "heat-3": "var(--heatmap-3)",
+        "heat-4": "var(--heatmap-4)",
+        "heat-border": "var(--heatmap-border)",
       },
       fontFamily: {
         display: "var(--font-display)",
