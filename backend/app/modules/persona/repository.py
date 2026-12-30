@@ -11,7 +11,7 @@ async def initialize(db, user):
 
 async def profile(db, user, lock=False):
     query = """
-        SELECT school,major,grade,city,github_url,target_directions,campus_experiences,
+        SELECT school,major,grade,city,github_url,bio,target_directions,campus_experiences,
                revision,persona_snapshot,
                (SELECT count(*) FROM profile_changes
                 WHERE user_id=:uid AND confirmation_status='PENDING_USER') +
@@ -264,6 +264,7 @@ async def save_formal_state(
                 grade=:grade,
                 city=:city,
                 github_url=:github_url,
+                bio=:bio,
                 target_directions=:target_directions,
                 campus_experiences=CAST(:experiences AS jsonb),
                 persona_snapshot=CAST(:snapshot AS jsonb),

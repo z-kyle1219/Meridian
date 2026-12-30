@@ -25,11 +25,14 @@ from .schemas import (
     ChatResult,
     CodeFact,
     Context,
+    Decision,
     Evidence,
     Fields,
     GrowthPortrait,
     Intake,
+    IntakePatch,
     LogCreate,
+    LogUpdate,
     Memory,
     MemoryChangeRequest,
     MemoryEvolution,
@@ -37,6 +40,7 @@ from .schemas import (
     Patch,
     PrepLog,
     Profile,
+    ProjectCreate,
     ProjectFields,
     Queue,
     ResumePreview,
@@ -303,18 +307,31 @@ async def resume_preview(
     )
 
 
-async def project_candidate(db, user, project: ProjectFields):
+async def project_candidate(db, user, project: ProjectFields | ProjectCreate):
     profile = await get_profile(db, user, lock=True)
     source = uuid4()
+    auto_confirm = bool(getattr(project, "auto_confirm", False))
+    payload = project.model_dump(mode="json", exclude={"auto_confirm"})
     candidate_id = await repo.insert_project_candidate(
         db,
         user,
         source,
         profile.revision,
-        project.model_dump(mode="json"),
+        payload,
     )
     row = (await repo.pending(db, user, [candidate_id]))[0]
-    return source, Candidate.model_validate(dict(row))
+    candidate = Candidate.model_validate(dict(row))
+    if auto_confirm:
+        await decide(
+            db,
+            user,
+            Batch(
+                revision=profile.revision,
+                decisions=[Decision(id=candidate_id, kind="PROJECT", action="CONFIRM")],
+            ),
+        )
+        candidate = candidate.model_copy(update={"confirmation_status": "CONFIRMED"})
+    return source, candidate
 
 
 async def initialize(db, user):
@@ -331,11 +348,27 @@ async def get_profile(db, user, lock=False) -> Profile:
     return Profile.model_validate(data)
 
 
-async def intake(db, user, data: Patch) -> Intake:
+async def intake(db, user, data: Patch | IntakePatch) -> Intake:
     profile = await get_profile(db, user, lock=True)
     source = uuid4()
-    payload = data.model_dump(mode="json", exclude_unset=True)
+    auto_confirm = bool(getattr(data, "auto_confirm", False))
+    payload = data.model_dump(mode="json", exclude_unset=True, exclude={"auto_confirm"})
     candidate_id = await repo.insert(db, user, source, profile.revision, payload)
+    if auto_confirm:
+        updated = await decide(
+            db,
+            user,
+            Batch(
+                revision=profile.revision,
+                decisions=[Decision(id=candidate_id, kind="PROFILE", action="CONFIRM")],
+            ),
+        )
+        return Intake(
+            intake_id=source,
+            revision=updated.revision,
+            candidates=[],
+            note="个人资料已保存生效。",
+        )
     rows = await repo.pending(db, user, [candidate_id])
     return Intake(
         intake_id=source,
@@ -431,6 +464,18 @@ async def get_log(db, user, log_id) -> PrepLog:
     return await memory_repo.get_log(db, user, log_id)
 
 
+async def update_log(db, user, log_id, data: LogUpdate) -> PrepLog:
+    if "related_jd_id" in data.model_fields_set and data.related_jd_id is not None:
+        from ..resume import jd_service
+
+        await jd_service.get_jd(db, user, data.related_jd_id)
+    return await memory_repo.update_log(db, user, log_id, data)
+
+
+async def delete_log(db, user, log_id) -> None:
+    await memory_repo.delete_log(db, user, log_id)
+
+
 async def list_memories(db, user, query: str | None = None, limit: int = 20) -> list[Memory]:
     if query and query.strip():
         return await memory_repo.recall(db, user, query, limit=limit)
@@ -463,7 +508,18 @@ async def propose_memory_change(db, user, memory_id, data: MemoryChangeRequest) 
         payload=payload,
     )
     row = (await repo.pending(db, user, [candidate_id]))[0]
-    return Candidate.model_validate(dict(row))
+    candidate = Candidate.model_validate(dict(row))
+    if data.auto_confirm:
+        await decide(
+            db,
+            user,
+            Batch(
+                revision=profile.revision,
+                decisions=[Decision(id=candidate_id, kind="MEMORY_CHANGE", action="CONFIRM")],
+            ),
+        )
+        candidate = candidate.model_copy(update={"confirmation_status": "CONFIRMED"})
+    return candidate
 
 
 async def get_activity(
@@ -500,7 +556,7 @@ async def get_activity(
             buckets[day]["log_count"] += 1
             total_logs += 1
             if len(buckets[day]["highlights"]) < 4:
-                buckets[day]["highlights"].append(f"微日记：{log.raw_content[:36]}")
+                buckets[day]["highlights"].append(f"成长记录：{log.raw_content[:36]}")
 
     total_interviews = 0
     for sess, day in zip(sessions, sess_dates):

@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from ...core import llm_gateway
 from ...core.auth import Actor
-from .schemas import Evidence, LogCreate, Memory, MemoryFields, PrepLog
+from .schemas import Evidence, LogCreate, LogUpdate, Memory, MemoryFields, PrepLog
 
 logger = logging.getLogger(__name__)
 MAX_EMBED_ATTEMPTS = 3
@@ -68,9 +68,9 @@ async def create_log(db, user: Actor, data: LogCreate) -> PrepLog:
     row = (
         await db.execute(
             text("""
-                INSERT INTO prep_logs(user_id, log_type, raw_content, mood_tag, related_jd_id, happened_at)
-                VALUES (:uid, :log_type, :raw_content, :mood_tag, :jd_id, COALESCE(:happened_at, now()))
-                RETURNING id, log_type, raw_content, mood_tag, related_jd_id,
+                INSERT INTO prep_logs(user_id, log_type, raw_content, mood_tag, is_pinned, related_jd_id, happened_at)
+                VALUES (:uid, :log_type, :raw_content, :mood_tag, :is_pinned, :jd_id, COALESCE(:happened_at, now()))
+                RETURNING id, log_type, raw_content, mood_tag, is_pinned, related_jd_id,
                           extraction_status, happened_at, created_at
             """),
             {
@@ -78,6 +78,7 @@ async def create_log(db, user: Actor, data: LogCreate) -> PrepLog:
                 "log_type": data.log_type,
                 "raw_content": data.raw_content,
                 "mood_tag": data.mood_tag,
+                "is_pinned": data.is_pinned,
                 "jd_id": data.related_jd_id,
                 "happened_at": data.happened_at,
             },
@@ -90,7 +91,7 @@ async def list_logs(db, user: Actor, limit: int = 50) -> list[PrepLog]:
     rows = (
         await db.execute(
             text("""
-                SELECT id, log_type, raw_content, mood_tag, related_jd_id,
+                SELECT id, log_type, raw_content, mood_tag, is_pinned, related_jd_id,
                        extraction_status, happened_at, created_at
                 FROM prep_logs
                 WHERE user_id=:uid
@@ -107,7 +108,7 @@ async def get_log(db, user: Actor, log_id: UUID) -> PrepLog:
     row = (
         await db.execute(
             text("""
-                SELECT id, log_type, raw_content, mood_tag, related_jd_id,
+                SELECT id, log_type, raw_content, mood_tag, is_pinned, related_jd_id,
                        extraction_status, happened_at, created_at
                 FROM prep_logs
                 WHERE user_id=:uid AND id=:id
@@ -116,8 +117,56 @@ async def get_log(db, user: Actor, log_id: UUID) -> PrepLog:
         )
     ).mappings().first()
     if not row:
-        raise HTTPException(404, "微日记不存在")
+        raise HTTPException(404, "成长记录不存在")
     return PrepLog.model_validate(dict(row))
+
+
+async def update_log(db, user: Actor, log_id: UUID, data: LogUpdate) -> PrepLog:
+    allowed = ("raw_content", "log_type", "mood_tag", "related_jd_id", "happened_at", "is_pinned")
+    sets: list[str] = []
+    params: dict[str, Any] = {"uid": user.user_id, "id": log_id}
+    for col in allowed:
+        if col in data.model_fields_set:
+            sets.append(f"{col}=:{col}")
+            params[col] = getattr(data, col)
+    row = (
+        await db.execute(
+            text(f"""
+                UPDATE prep_logs
+                SET {", ".join(sets)}
+                WHERE user_id=:uid AND id=:id
+                RETURNING id, log_type, raw_content, mood_tag, is_pinned, related_jd_id,
+                          extraction_status, happened_at, created_at
+            """),
+            params,
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(404, "成长记录不存在")
+    return PrepLog.model_validate(dict(row))
+
+
+async def delete_log(db, user: Actor, log_id: UUID) -> None:
+    await db.execute(
+        text("""
+            DELETE FROM prep_memories
+            WHERE user_id=:uid
+              AND source_type='PREP_LOG'
+              AND source_id=:id
+              AND confirmation_status='PENDING_USER'
+        """),
+        {"uid": user.user_id, "id": log_id},
+    )
+    deleted = await db.scalar(
+        text("""
+            DELETE FROM prep_logs
+            WHERE user_id=:uid AND id=:id
+            RETURNING id
+        """),
+        {"uid": user.user_id, "id": log_id},
+    )
+    if deleted is None:
+        raise HTTPException(404, "成长记录不存在")
 
 
 async def pending_logs(db) -> list[tuple[Actor, UUID]]:

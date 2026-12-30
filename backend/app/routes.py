@@ -22,13 +22,14 @@ from .modules.persona.schemas import (
     ChatResult,
     GrowthPortrait,
     Intake,
+    IntakePatch,
     LogCreate,
+    LogUpdate,
     Memory,
     MemoryChangeRequest,
-    Patch,
     PrepLog,
     Profile,
-    ProjectFields,
+    ProjectCreate,
     Queue,
     RawTextIntake,
     RepoAccepted,
@@ -170,6 +171,11 @@ class InterviewRoute(APIRoute):
 
 
 interview_router = APIRouter(route_class=InterviewRoute)
+
+
+@interview_router.get("/interviews")
+async def list_interviews(db: DB, user: User) -> list[interview_dto.SessionSummary]:
+    return await interview_service.list_session_summaries(db, user)
 
 
 @interview_router.post("/interviews", status_code=201)
@@ -407,7 +413,7 @@ async def unified_intake(request: Request, db: DB, user: User) -> Intake:
             return await service.text_intake_to_queue(
                 db, user, raw_data.raw_text, source_type=raw_data.source_type
             )
-        patch = Patch.model_validate(payload)
+        patch = IntakePatch.model_validate(payload)
     except ValidationError:
         raise HTTPException(422, "请检查资料字段格式、网址和字数限制") from None
 
@@ -430,7 +436,7 @@ async def resume_preview(
 
 
 @router.post("/persona/projects", status_code=201)
-async def project_intake(db: DB, user: User, data: ProjectFields):
+async def project_intake(db: DB, user: User, data: ProjectCreate):
     source, candidate = await service.project_candidate(db, user, data)
     return {"intake_id": source, "candidate": candidate}
 
@@ -468,7 +474,7 @@ class PersonaLogRoute(APIRoute):
             try:
                 return await handler(request)
             except RequestValidationError as exc:
-                raise HTTPException(422, "请检查微日记内容、分类、补录时间或关联岗位") from exc
+                raise HTTPException(422, "请检查成长记录内容、分类、心情、发生时间或关联岗位") from exc
 
         return route
 
@@ -489,6 +495,17 @@ async def list_prep_logs(db: DB, user: User) -> list[PrepLog]:
 @log_router.get("/persona/logs/{id}")
 async def get_prep_log(id: UUID, db: DB, user: User) -> PrepLog:
     return await service.get_log(db, user, id)
+
+
+@log_router.patch("/persona/logs/{id}")
+async def update_prep_log(id: UUID, db: DB, user: User, data: LogUpdate) -> PrepLog:
+    return await service.update_log(db, user, id, data)
+
+
+@log_router.delete("/persona/logs/{id}", status_code=204)
+async def delete_prep_log(id: UUID, db: DB, user: User) -> Response:
+    await service.delete_log(db, user, id)
+    return Response(status_code=204)
 
 
 @log_router.get("/persona/memories")

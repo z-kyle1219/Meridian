@@ -20,6 +20,7 @@ class Fields(DTO):
     grade: str | None = Field(None, min_length=1, max_length=64)
     city: str | None = Field(None, min_length=1, max_length=32)
     github_url: HttpUrl | None = None
+    bio: str | None = Field(None, min_length=1, max_length=240)
     target_directions: list[Entry] = Field(default_factory=list, max_length=12)
     campus_experiences: list[Entry] = Field(default_factory=list, max_length=30)
 
@@ -28,6 +29,17 @@ class Patch(Fields):
     @model_validator(mode="after")
     def nonempty(self):
         if not self.model_fields_set or any(getattr(self, k) is None for k in self.model_fields_set):
+            raise ValueError("请填写至少一项")
+        return self
+
+
+class IntakePatch(Fields):
+    auto_confirm: bool = False
+
+    @model_validator(mode="after")
+    def nonempty(self):
+        field_keys = self.model_fields_set - {"auto_confirm"}
+        if not field_keys or any(getattr(self, k) is None for k in field_keys):
             raise ValueError("请填写至少一项")
         return self
 
@@ -51,6 +63,10 @@ class ProjectFields(DTO):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+
+class ProjectCreate(ProjectFields):
+    auto_confirm: bool = False
 
 
 class ProjectPatch(DTO):
@@ -218,6 +234,32 @@ class LogCreate(DTO):
     mood_tag: str | None = Field(None, min_length=1, max_length=32)
     related_jd_id: UUID | None = None
     happened_at: datetime | None = None
+    is_pinned: bool = False
+
+
+class LogUpdate(DTO):
+    raw_content: str | None = Field(None, min_length=2, max_length=4000)
+    log_type: LogType | None = None
+    mood_tag: str | None = Field(None, max_length=32)
+    related_jd_id: UUID | None = None
+    happened_at: datetime | None = None
+    is_pinned: bool | None = None
+
+    @field_validator("mood_tag", mode="before")
+    @classmethod
+    def empty_mood_to_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @model_validator(mode="after")
+    def nonempty(self):
+        if not self.model_fields_set:
+            raise ValueError("请填写至少一项需要修改的字段")
+        for key in ("raw_content", "happened_at", "is_pinned"):
+            if key in self.model_fields_set and getattr(self, key) is None:
+                raise ValueError("必填字段不能为空")
+        return self
 
 
 class PrepLog(DTO):
@@ -225,6 +267,7 @@ class PrepLog(DTO):
     log_type: LogType | None = None
     raw_content: str
     mood_tag: str | None = None
+    is_pinned: bool = False
     related_jd_id: UUID | None = None
     extraction_status: Literal["PENDING", "PROCESSING", "DONE", "FAILED"]
     happened_at: datetime
@@ -272,6 +315,7 @@ class MemoryChangeRequest(DTO):
     change_type: Literal["RETRACT", "SUPERSEDE"]
     reason: str | None = Field(None, min_length=1, max_length=500)
     replacement: MemoryFields | None = None
+    auto_confirm: bool = False
 
     @model_validator(mode="after")
     def validate_replacement(self):
@@ -377,7 +421,7 @@ class Candidate(DTO):
     ]
     evidence: Evidence
     payload: dict
-    confirmation_status: Literal["PENDING_USER"]
+    confirmation_status: Literal["PENDING_USER", "CONFIRMED"]
     base_revision: int | None
 
 

@@ -78,7 +78,9 @@ class Review(DTO):
 class SessionSummary(DTO):
     id: UUID
     session_mode: Literal["BASELINE_AUDIT", "JD_TARGETED", "REGRESSION_DRILL"]
+    target_jd_id: UUID | None = None
     started_at: datetime
     ended_at: datetime | None = None
     overall_score: int | None = None
+    summary: str | None = None
     passed_topics: list[str] = Field(default_factory=list)

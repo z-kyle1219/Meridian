@@ -388,7 +388,7 @@ async def list_session_summaries(db, actor) -> list[SessionSummary]:
     sessions = (
         await db.execute(
             text("""
-                SELECT id, session_mode, started_at, ended_at, overall_score
+                SELECT id, session_mode, target_jd_id, started_at, ended_at, overall_score, summary
                 FROM mock_sessions
                 WHERE user_id=:uid
                 ORDER BY started_at DESC
@@ -421,9 +421,11 @@ async def list_session_summaries(db, actor) -> list[SessionSummary]:
         SessionSummary(
             id=row["id"],
             session_mode=row["session_mode"],
+            target_jd_id=row["target_jd_id"],
             started_at=row["started_at"],
             ended_at=row["ended_at"],
             overall_score=row["overall_score"],
+            summary=row["summary"],
             passed_topics=passed_by_sid.get(row["id"], []),
         )
         for row in sessions

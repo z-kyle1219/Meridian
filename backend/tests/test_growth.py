@@ -184,7 +184,7 @@ def test_prep_log_dirty_inputs_422_and_dirty_llm_sanitization(client):
 
     blank = client.post("persona/logs", headers=headers, json={"raw_content": "   "})
     assert blank.status_code == 422
-    assert "微日记" in blank.json()["message"]
+    assert "成长记录" in blank.json()["message"]
     assert "邮箱" not in blank.json()["message"]
 
     bad_type = client.post(
@@ -193,7 +193,7 @@ def test_prep_log_dirty_inputs_422_and_dirty_llm_sanitization(client):
         json={"raw_content": "今天学了异步编程", "log_type": "UNKNOWN_TYPE"},
     )
     assert bad_type.status_code == 422
-    assert "微日记" in bad_type.json()["message"]
+    assert "成长记录" in bad_type.json()["message"]
 
     # Dirty LLM memory output sanitization never crashes
     sanitized = llm_gateway.sanitize_memories({
@@ -857,3 +857,334 @@ def test_regression_drill_failure_keeps_verifying_and_dirty_inputs_422(client, m
     cands = client.get("persona/candidates", headers=headers).json()["candidates"]
     assert not any(c["kind"] == "SPOT_UPDATE" for c in cands)
     assert client.get("persona/spots", headers=headers).json()[0]["status"] == "VERIFYING"
+
+
+def test_log_edit_delete_preserves_confirmed_memories_and_cleans_pending(client, monkeypatch):
+    _, headers_a = register(client)
+    _, headers_b = register(client)
+
+    async def two_memories(_raw: str, _log_type: str | None = None):
+        return [
+            {
+                "memory_type": "TECH_LEARNING",
+                "content": "掌握了 PostgreSQL WAL 刷盘与 checkpoint 权衡",
+                "skill_tags": ["PostgreSQL", "WAL"],
+                "evidence_weight": 0.8,
+                "temporal_mode": "ONGOING",
+            },
+            {
+                "memory_type": "SELF_REFLECTION",
+                "content": "未确认的临时想法候选",
+                "skill_tags": ["复盘"],
+                "evidence_weight": 0.5,
+                "temporal_mode": "POINT",
+            },
+        ]
+
+    async def offline_embed(_text: str) -> list[float]:
+        raise llm_gateway.LLMUnavailable("offline")
+
+    monkeypatch.setattr(llm_gateway, "extract_memories_from_log", two_memories)
+    monkeypatch.setattr(llm_gateway, "embed_text", offline_embed)
+
+    today_ts = datetime.now(timezone.utc)
+    yesterday_ts = today_ts - timedelta(days=1)
+
+    created = client.post(
+        "persona/logs",
+        headers=headers_a,
+        json={
+            "raw_content": "今天彻底搞懂了 WAL 刷盘机制",
+            "log_type": "DAILY_PREP",
+            "mood_tag": "BREAKTHROUGH",
+            "is_pinned": True,
+            "happened_at": today_ts.isoformat(),
+        },
+    )
+    assert created.status_code == 201
+    log_id = created.json()["id"]
+    assert created.json()["mood_tag"] == "BREAKTHROUGH"
+    assert created.json()["is_pinned"] is True
+
+    _poll_until(
+        lambda: b
+        if (b := client.get(f"persona/logs/{log_id}", headers=headers_a).json())["extraction_status"] == "DONE"
+        else None
+    )
+
+    queue = client.get("persona/candidates", headers=headers_a).json()
+    mem_cands = [c for c in queue["candidates"] if c["kind"] == "MEMORY" and c["evidence"]["source_id"] == log_id]
+    assert len(mem_cands) == 2
+
+    # Confirm ONLY the first memory, leave the second PENDING_USER
+    keep_cand = next(c for c in mem_cands if "WAL" in c["payload"]["content"])
+    assert (
+        client.post(
+            "persona/decisions",
+            headers=headers_a,
+            json={"revision": queue["revision"], "decisions": [{"id": keep_cand["id"], "kind": "MEMORY", "action": "CONFIRM"}]},
+        ).status_code
+        == 200
+    )
+
+    # Cross-tenant PATCH & DELETE must return 404
+    assert client.patch(f"persona/logs/{log_id}", headers=headers_b, json={"is_pinned": False}).status_code == 404
+    assert client.delete(f"persona/logs/{log_id}", headers=headers_b).status_code == 404
+
+    # Owner PATCH updates content, mood_tag, is_pinned, and shifts happened_at to yesterday without re-extracting
+    patched = client.patch(
+        f"persona/logs/{log_id}",
+        headers=headers_a,
+        json={
+            "raw_content": "补记：今天彻底搞懂了 PostgreSQL WAL 刷盘与 checkpoint 调优",
+            "mood_tag": "REFLECTION",
+            "is_pinned": False,
+            "happened_at": yesterday_ts.isoformat(),
+        },
+    )
+    assert patched.status_code == 200
+    patched_body = patched.json()
+    assert patched_body["extraction_status"] == "DONE"
+    assert patched_body["mood_tag"] == "REFLECTION"
+    assert patched_body["is_pinned"] is False
+    assert "checkpoint" in patched_body["raw_content"]
+
+    # Heatmap reflects the shifted date (UTC yesterday has log_count == 1)
+    act = client.get("persona/activity", headers=headers_a, params={"tz": "UTC", "days": 7}).json()
+    act_map = {d["date"]: d for d in act["daily"]}
+    assert act_map[yesterday_ts.date().isoformat()]["log_count"] == 1
+
+    # Owner DELETE removes log & its PENDING_USER candidate, while preserving confirmed memory
+    deleted = client.delete(f"persona/logs/{log_id}", headers=headers_a)
+    assert deleted.status_code == 204
+    assert client.get(f"persona/logs/{log_id}", headers=headers_a).status_code == 404
+
+    remaining_cands = client.get("persona/candidates", headers=headers_a).json()["candidates"]
+    assert not any(c["kind"] == "MEMORY" and c["evidence"]["source_id"] == log_id for c in remaining_cands)
+
+    confirmed_mems = client.get("persona/memories", headers=headers_a).json()
+    assert len(confirmed_mems) == 1
+    assert "WAL" in confirmed_mems[0]["content"]
+
+
+def test_auto_confirm_direct_writes_and_dirty_input_422(client, monkeypatch):
+    _, headers = register(client)
+
+    async def one_memory(_raw: str, _log_type: str | None = None):
+        return [
+            {
+                "memory_type": "TECH_LEARNING",
+                "content": "初步了解 Raft 选举超时配置",
+                "skill_tags": ["Raft"],
+                "evidence_weight": 0.8,
+                "temporal_mode": "ONGOING",
+            }
+        ]
+
+    async def offline_embed(_text: str) -> list[float]:
+        raise llm_gateway.LLMUnavailable("offline")
+
+    monkeypatch.setattr(llm_gateway, "extract_memories_from_log", one_memory)
+    monkeypatch.setattr(llm_gateway, "embed_text", offline_embed)
+
+    # 1. Profile intake with auto_confirm=True applies directly & bumps revision
+    intake_res = client.post(
+        "persona/intake",
+        headers=headers,
+        json={
+            "school": "北京邮电大学",
+            "bio": "喜欢把工程里的每一次卡壳都写成清晰的复盘",
+            "auto_confirm": True,
+        },
+    )
+    assert intake_res.status_code == 201
+    assert intake_res.json()["candidates"] == []
+    assert intake_res.json()["revision"] == 1
+
+    prof = client.get("persona", headers=headers).json()
+    assert prof["school"] == "北京邮电大学"
+    assert prof["bio"] == "喜欢把工程里的每一次卡壳都写成清晰的复盘"
+    assert prof["pending_count"] == 0
+
+    # 2. Project creation with auto_confirm=True applies directly
+    proj_res = client.post(
+        "persona/projects",
+        headers=headers,
+        json={
+            "name": "Meridian 成长空间",
+            "description": "个人成长记录与技术作品集系统",
+            "tech_stack": ["FastAPI", "React"],
+            "actions": ["设计个人成长时间轴与去任务化交互"],
+            "auto_confirm": True,
+        },
+    )
+    assert proj_res.status_code == 201
+    assert proj_res.json()["candidate"]["confirmation_status"] == "CONFIRMED"
+    prof2 = client.get("persona", headers=headers).json()
+    assert prof2["revision"] == 2
+    assert len(prof2["projects"]) == 1
+    assert prof2["pending_count"] == 0
+
+    # 3. Memory SUPERSEDE & RETRACT with auto_confirm=True apply directly
+    log_id = client.post("persona/logs", headers=headers, json={"raw_content": "记一条 Raft 笔记"}).json()["id"]
+    _poll_until(
+        lambda: b
+        if (b := client.get(f"persona/logs/{log_id}", headers=headers).json())["extraction_status"] == "DONE"
+        else None
+    )
+    q = client.get("persona/candidates", headers=headers).json()
+    mem_cand = next(c for c in q["candidates"] if c["kind"] == "MEMORY")
+    assert (
+        client.post(
+            "persona/decisions",
+            headers=headers,
+            json={"revision": q["revision"], "decisions": [{"id": mem_cand["id"], "kind": "MEMORY", "action": "CONFIRM"}]},
+        ).status_code
+        == 200
+    )
+    mem_id = client.get("persona/memories", headers=headers).json()[0]["id"]
+
+    sup_res = client.post(
+        f"persona/memories/{mem_id}/changes",
+        headers=headers,
+        json={
+            "change_type": "SUPERSEDE",
+            "reason": "已手写验证 Raft 选举超时与 PreVote",
+            "replacement": {
+                "memory_type": "TECH_LEARNING",
+                "content": "已掌握 Raft PreVote 防止网络分区导致任期膨胀",
+                "skill_tags": ["Raft", "共识算法"],
+            },
+            "auto_confirm": True,
+        },
+    )
+    assert sup_res.status_code == 201
+    assert sup_res.json()["confirmation_status"] == "CONFIRMED"
+    active_mems = client.get("persona/memories", headers=headers).json()
+    assert len(active_mems) == 1
+    assert "PreVote" in active_mems[0]["content"]
+
+    ret_res = client.post(
+        f"persona/memories/{active_mems[0]['id']}/changes",
+        headers=headers,
+        json={"change_type": "RETRACT", "reason": "不再需要", "auto_confirm": True},
+    )
+    assert ret_res.status_code == 201
+    assert ret_res.json()["confirmation_status"] == "CONFIRMED"
+    assert client.get("persona/memories", headers=headers).json() == []
+
+    # 4. Dirty inputs -> 422
+    assert (
+        client.post(
+            "persona/intake",
+            headers=headers,
+            json={"bio": "a" * 241, "auto_confirm": True},
+        ).status_code
+        == 422
+    )
+    assert client.patch(f"persona/logs/{log_id}", headers=headers, json={}).status_code == 422
+    assert (
+        client.patch(f"persona/logs/{log_id}", headers=headers, json={"raw_content": "   "}).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"persona/logs/{log_id}",
+            headers=headers,
+            json={"raw_content": "正常内容", "unknown_field": 123},
+        ).status_code
+        == 422
+    )
+
+
+def test_list_interviews_tenant_isolation_and_jd_updated_at(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("MERIDIAN_RESUME_DIR", str(tmp_path))
+    monkeypatch.setattr(resume, "render", lambda items: (b"%PDF-test", 1))
+    _, headers_a = register(client)
+    _, headers_b = register(client)
+
+    async def fake_interview_json(_prompt: str, payload: dict) -> dict:
+        return {"question": f"请展开讲讲「{payload['topic']}」的核心实现。"}
+
+    async def fake_extract_jd(_raw: str) -> dict:
+        return {
+            "company_name": "星辰科技",
+            "job_title": "后端开发实习生",
+            "required": ["Go", "Python", "PostgreSQL"],
+            "preferred": ["Redis"],
+            "focus": ["高并发微服务架构"],
+        }
+
+    monkeypatch.setattr(llm_gateway, "interview_json", fake_interview_json)
+    monkeypatch.setattr(llm_gateway, "extract_jd", fake_extract_jd)
+
+    # Create project directly with auto_confirm, generate master resume, start & end interview
+    assert (
+        client.post(
+            "persona/projects",
+            headers=headers_a,
+            json={
+                "name": "分布式调度器",
+                "description": "高并发任务编排",
+                "tech_stack": ["Go", "Redis"],
+                "actions": ["实现分片调度"],
+                "auto_confirm": True,
+            },
+        ).status_code
+        == 201
+    )
+    master = client.post("resumes", headers=headers_a, json={"resume_type": "MASTER"})
+    assert master.status_code == 201
+    started = client.post(
+        "interviews",
+        headers=headers_a,
+        json={"session_mode": "BASELINE_AUDIT", "resume_version_id": master.json()["id"]},
+    )
+    assert started.status_code == 201
+    sid = started.json()["id"]
+    assert client.post(f"interviews/{sid}/end", headers=headers_a).status_code == 200
+
+    list_a = client.get("interviews", headers=headers_a)
+    assert list_a.status_code == 200
+    assert len(list_a.json()) == 1
+    assert list_a.json()[0]["id"] == sid
+    assert list_a.json()[0]["ended_at"] is not None
+
+    # Tenant B sees empty list
+    list_b = client.get("interviews", headers=headers_b)
+    assert list_b.status_code == 200
+    assert list_b.json() == []
+
+    # JD updated_at refreshes on status patch
+    prev = client.post(
+        "jds/preview",
+        headers=headers_a,
+        json={
+            "source_type": "TEXT",
+            "company_name": "星辰科技",
+            "job_title": "后端开发实习生",
+            "raw_text": "负责高并发微服务架构设计与核心链路优化，熟悉 Go/Python、PostgreSQL 与 Redis，具备良好工程素养。",
+        },
+    )
+    assert prev.status_code == 200
+    p = prev.json()
+    saved = client.post(
+        "jds",
+        headers=headers_a,
+        json={
+            "preview_id": p["preview_id"],
+            "source_type": "TEXT",
+            "company_name": p["company_name"],
+            "job_title": p["job_title"],
+            "raw_text": p["raw_text"],
+            "parsed_requirements": p["parsed_requirements"],
+        },
+    )
+    assert saved.status_code == 201
+    jd_id = saved.json()["id"]
+    assert saved.json()["updated_at"] is not None
+
+    patched_jd = client.patch(f"jds/{jd_id}", headers=headers_a, json={"application_status": "INTERVIEWING"})
+    assert patched_jd.status_code == 200
+    assert patched_jd.json()["application_status"] == "INTERVIEWING"
+    assert patched_jd.json()["updated_at"] >= saved.json()["created_at"]

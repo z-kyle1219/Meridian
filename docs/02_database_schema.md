@@ -22,7 +22,7 @@ email varchar(120) UNIQUE，password_hash varchar(255)，nickname varchar(64)?�
 
 ### user_profiles
 
-user_id UNIQUE，school VARCHAR(64)?，major VARCHAR(64)?，grade VARCHAR(64)?，github_url TEXT?，city varchar(32)?，bio text?（个人名片一句话介绍，Phase 2 迁移 `0013` 增补），target_directions text[]，campus_experiences JSONB 数组，persona_snapshot JSONB 对象，revision bigint=0，updated_at ts。注册创建空档案。revision 为用户所有正式画像变更的并发版本。
+user_id UNIQUE，school VARCHAR(64)?，major VARCHAR(64)?，grade VARCHAR(64)?，github_url TEXT?，city varchar(32)?，bio text?（个人名片一句话介绍，Phase 2 迁移 `0014` 增补），target_directions text[]，campus_experiences JSONB 数组，persona_snapshot JSONB 对象，revision bigint=0，updated_at ts。注册创建空档案。revision 为用户所有正式画像变更的并发版本。
 
 ### profile_changes（辅助）
 
@@ -42,7 +42,7 @@ project_id uuid FK projects，project_name varchar(100)，source_type varchar(20
 
 ### target_jds
 
-company_name varchar(100)?，job_title varchar(100)，source_type varchar(20)（SCREENSHOT、TEXT），screenshot_url text?，raw_text text，parsed_requirements JSONB，application_status varchar(20)=SAVED（另有 APPLIED、INTERVIEWING、REJECTED、OFFER），created_at ts，updated_at ts（Phase 2 迁移 `0013` 增补，投递状态变更时刷新，供成长时间轴记录面试/Offer 节点时间）。I(user_id,application_status,created_at)。截图来源必须有原图引用。预览核对后才入表，修订要求时另存新记录。
+company_name varchar(100)?，job_title varchar(100)，source_type varchar(20)（SCREENSHOT、TEXT），screenshot_url text?，raw_text text，parsed_requirements JSONB，application_status varchar(20)=SAVED（另有 APPLIED、INTERVIEWING、REJECTED、OFFER），created_at ts，updated_at ts（Phase 2 迁移 `0014` 增补，投递状态变更时刷新，供成长时间轴记录面试/Offer 节点时间）。I(user_id,application_status,created_at)。截图来源必须有原图引用。预览核对后才入表，修订要求时另存新记录。
 
 ### resume_versions
 
@@ -66,7 +66,7 @@ skill_tag text，category text（TECH_DEPTH、ARCHITECTURE、PROJECT_TRUTH、EXP
 
 ### prep_logs（Phase 2）
 
-log_type text?（DAILY_PREP、REAL_INTERVIEW、CODE_UPDATE、REFLECTION），raw_content text，mood_tag text?（心情/状态标签，如 BREAKTHROUGH、REFLECTION、CONFUSED、CHARGING 等），is_pinned boolean=false（Phase 2 迁移 `0013` 增补，成长时间轴高光置顶），related_jd_id uuid? FK target_jds，extraction_status task，happened_at ts=now()，created_at ts。I(user_id,happened_at)。未分类时允许空值，原文直接展示，支持编辑与删除（删除时清理关联的未确认候选，保留已确认长期记忆），活动统计取已确认 ACTIVITY 候选与有效记录。
+log_type text?（DAILY_PREP、REAL_INTERVIEW、CODE_UPDATE、REFLECTION），raw_content text，mood_tag text?（心情/状态标签，如 BREAKTHROUGH、REFLECTION、CONFUSED、CHARGING 等），is_pinned boolean=false（Phase 2 迁移 `0014` 增补，成长时间轴高光置顶），related_jd_id uuid? FK target_jds，extraction_status task，happened_at ts=now()，created_at ts。I(user_id,happened_at)。未分类时允许空值，原文直接展示，支持编辑与删除（删除时清理关联的未确认候选，保留已确认长期记忆），活动统计取已确认 ACTIVITY 候选与有效记录。
 
 ### prep_memories（Phase 2）
 

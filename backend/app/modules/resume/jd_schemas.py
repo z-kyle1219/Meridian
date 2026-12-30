@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -46,6 +47,8 @@ class JD(SavePreview):
     parsed_requirements: Requirements
     application_status: Literal["SAVED", "APPLIED", "INTERVIEWING", "REJECTED", "OFFER"]
     preview_id: UUID | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class Status(DTO):
