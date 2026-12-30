@@ -1,13 +1,17 @@
 import type { LucideProps } from "lucide-react";
 import {
+  ArrowRight,
+  Calendar,
   Check,
   ClipboardCheck,
   Download,
   FileText,
+  Inbox,
   Lock,
   LogOut,
   MessageSquare,
   Pencil,
+  Pin,
   Plus,
   RefreshCw,
   Search,
@@ -43,3 +47,7 @@ export const IconStop = (p: IconProps) => <Square {...baseProps} size={14} {...p
 export const IconRefresh = (p: IconProps) => <RefreshCw {...baseProps} size={16} {...p} />;
 export const IconSearch = (p: IconProps) => <Search {...baseProps} size={16} {...p} />;
 export const IconLogOut = (p: IconProps) => <LogOut {...baseProps} size={16} {...p} />;
+export const IconInbox = (p: IconProps) => <Inbox {...baseProps} size={16} {...p} />;
+export const IconPin = (p: IconProps) => <Pin {...baseProps} size={16} {...p} />;
+export const IconCalendar = (p: IconProps) => <Calendar {...baseProps} size={16} {...p} />;
+export const IconArrowRight = (p: IconProps) => <ArrowRight {...baseProps} size={16} {...p} />;

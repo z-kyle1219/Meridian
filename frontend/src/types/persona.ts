@@ -4,6 +4,7 @@ export const profileLabels = {
   grade: "年级",
   city: "期望城市",
   github_url: "GitHub 主页",
+  bio: "一句话介绍",
   target_directions: "意向方向",
   campus_experiences: "校园经历",
 } as const;
@@ -29,7 +30,7 @@ export const sourceLabels: Record<SourceType, string> = {
   RESUME_PDF: "来自简历 PDF",
   INTAKE: "来自手填资料",
   MANUAL_PROJECT: "来自手动项目",
-  PREP_LOG: "来自微日记抽取",
+  PREP_LOG: "来自成长记录提炼",
   MEMORY_CHANGE: "长期记忆变更",
   SPOT_VERIFY: "盲区复测申请",
 };
@@ -37,10 +38,20 @@ export const sourceLabels: Record<SourceType, string> = {
 export type LogType = "DAILY_PREP" | "REAL_INTERVIEW" | "CODE_UPDATE" | "REFLECTION";
 
 export const logTypeLabels: Record<LogType, string> = {
-  DAILY_PREP: "日常备考",
+  DAILY_PREP: "日常成长",
   REAL_INTERVIEW: "真实面经",
   CODE_UPDATE: "代码迭代",
   REFLECTION: "复盘反思",
+};
+
+export type MoodTag = "BREAKTHROUGH" | "REFLECTION" | "CONFUSED" | "CHARGING" | "CALM";
+
+export const moodTagLabels: Record<MoodTag, string> = {
+  BREAKTHROUGH: "有突破",
+  REFLECTION: "复盘",
+  CONFUSED: "迷茫",
+  CHARGING: "蓄力",
+  CALM: "平静",
 };
 
 export type MemoryType =
@@ -63,6 +74,7 @@ export type PrepLog = {
   log_type: LogType | null;
   raw_content: string;
   mood_tag: string | null;
+  is_pinned: boolean;
   related_jd_id: string | null;
   extraction_status: "PENDING" | "PROCESSING" | "DONE" | "FAILED";
   happened_at: string;

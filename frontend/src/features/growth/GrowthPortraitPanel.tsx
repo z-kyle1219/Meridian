@@ -118,15 +118,15 @@ export function GrowthPortraitPanel({
   }, [daily]);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 min-w-0">
       {/* 1. Top Hero Bento Card: GitHub-style Contribution Heatmap + KPI Strip */}
       {activity && (
-        <section className="bg-surface border border-hairline rounded-2xl p-6 shadow-sm flex flex-col gap-5">
+        <section className="bg-surface border border-hairline rounded-2xl p-6 shadow-sm flex flex-col gap-5 min-w-0">
           {/* Header Row */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2.5 flex-wrap">
               <h2 className="font-display text-base font-bold text-ink">
-                近一年累计 {totalActions} 次备考记录
+                近一年累计 {totalActions} 次成长记录
               </h2>
               <span className="px-2.5 py-0.5 rounded-full bg-sage text-subink font-mono text-xs">
                 {activity.timezone}
@@ -151,7 +151,7 @@ export function GrowthPortraitPanel({
           </div>
 
           {/* GitHub-style Calendar Frame */}
-          <div className="rounded-xl border border-hairline bg-surface p-4 flex flex-col gap-3">
+          <div className="rounded-xl border border-hairline bg-surface p-4 flex flex-col gap-3 min-w-0 overflow-hidden">
             <div className="overflow-x-auto pb-1">
               <div className="inline-flex flex-col gap-1.5 min-w-max">
                 {/* Month labels row (aligned to exact week column width: 11px + 3px = 14px) */}
@@ -182,7 +182,7 @@ export function GrowthPortraitPanel({
                   <div
                     className="flex gap-[3px]"
                     role="grid"
-                    aria-label="近一年备考贡献热力图"
+                    aria-label="近一年成长贡献热力图"
                   >
                     {weeks.map((week, wIdx) => (
                       <div key={wIdx} className="grid grid-rows-7 gap-[3px]">
@@ -196,8 +196,8 @@ export function GrowthPortraitPanel({
                               key={day.date}
                               type="button"
                               onClick={() => setSelectedDate(day.date)}
-                              title={`${day.date}：${day.total} 次备考活动（${day.log_count} 条微日记 · ${day.interview_count} 场面试 · ${day.memory_count} 条记忆）`}
-                              aria-label={`${day.date}，${day.total} 次备考活动`}
+                              title={`${day.date}：${day.total} 次成长活动（${day.log_count} 条成长记录 · ${day.interview_count} 场面试 · ${day.memory_count} 条记忆）`}
+                              aria-label={`${day.date}，${day.total} 次成长活动`}
                               style={{
                                 backgroundColor: HEAT_LEVEL_VARS[level],
                                 borderColor: "var(--heatmap-border)",
@@ -215,7 +215,7 @@ export function GrowthPortraitPanel({
 
             {/* Bottom Legend Bar (exact GitHub style: Less [5 squares] More) */}
             <div className="flex items-center justify-between gap-2 flex-wrap pt-1 text-[11px] text-subink">
-              <span>点击任意方块回溯当日备考记录与亮点</span>
+              <span>点击任意方块回溯当日成长记录与亮点</span>
               <div className="flex items-center gap-1.5">
                 <span>Less</span>
                 {HEAT_LEVEL_VARS.map((colorVar, idx) => (
@@ -245,7 +245,7 @@ export function GrowthPortraitPanel({
                   />
                   <span className="font-mono">{defaultSelected.date}</span>
                   <span>
-                    · {defaultSelected.log_count} 条微日记 · {defaultSelected.interview_count} 场模拟面试 ·{" "}
+                    · {defaultSelected.log_count} 条成长记录 · {defaultSelected.interview_count} 场模拟面试 ·{" "}
                     {defaultSelected.memory_count} 条长期记忆
                   </span>
                 </div>
@@ -328,7 +328,7 @@ export function GrowthPortraitPanel({
               <span className="font-medium text-ink truncate">
                 {portrait.self_reported.memory_themes.length > 0
                   ? portrait.self_reported.memory_themes.slice(0, 4).join(" · ")
-                  : "随微日记确认自动提炼"}
+                  : "随成长记录确认自动提炼"}
               </span>
             </div>
           </article>

@@ -117,7 +117,7 @@ export function usePersona(token: string) {
     let ok = false;
     await runAction(async () => {
       const result = await personaApi.submitChatIntake(token, currentTurn, trimmed);
-      const note = result.note || "已提取候选，请点击右上角「待核对」抽屉确认入库。";
+      const note = result.note || "已提取候选，可在右上角「AI 整理箱」确认收纳入库。";
       setChatHistory(prev => [
         ...prev,
         { turn: currentTurn, prompt: chatPrompts[currentTurn - 1], userText: trimmed, systemNote: note },
@@ -142,8 +142,8 @@ export function usePersona(token: string) {
       setMessage(
         result.note ||
           (result.used_ocr
-            ? "已识别扫描版 PDF，请点击右上角「待核对」核对入库"
-            : "已解析 PDF 简历，请点击右上角「待核对」核对入库")
+            ? "已识别扫描版 PDF，可在右上角「AI 整理箱」确认收纳入库"
+            : "已解析 PDF 简历，可在右上角「AI 整理箱」确认收纳入库")
       );
       await refresh();
     });
@@ -169,8 +169,8 @@ export function usePersona(token: string) {
     }
     let ok = false;
     await runAction(async () => {
-      await personaApi.submitProfileIntake(token, fields);
-      setMessage("手填资料已加入待核对队列，请在右上角「待核对」抽屉确认入库。");
+      await personaApi.submitProfileIntake(token, fields, true);
+      setMessage("个人资料已直接保存生效。");
       await refresh();
       ok = true;
     });
@@ -185,8 +185,8 @@ export function usePersona(token: string) {
     }
     let ok = false;
     await runAction(async () => {
-      await personaApi.submitManualProject(token, payload);
-      setMessage("项目卡片已加入待核对队列，确认后写入正式档案。");
+      await personaApi.submitManualProject(token, payload, true);
+      setMessage("项目作品已直接保存生效。");
       await refresh();
       ok = true;
     });
@@ -207,7 +207,7 @@ export function usePersona(token: string) {
     let ok = false;
     await runAction(async () => {
       await personaApi.bindProjectRepo(token, projectId, hasFile ? { file } : { githubUrl: url });
-      setMessage("仓库已加入静态扫描队列，完成后将出现在右上角「待核对」抽屉。");
+      setMessage("仓库已加入静态扫描队列，完成后将出现在右上角「AI 整理箱」。");
       await refresh();
       ok = true;
     });
@@ -239,7 +239,7 @@ export function usePersona(token: string) {
             : item.kind === "BLIND_SPOT"
               ? "知识盲区已确认入库，下场面试将优先考察"
               : item.kind === "MEMORY"
-                ? "长期记忆已确认入库，可在「成长画像与记忆」查看"
+                ? "长期记忆已收进「我的空间」长期记忆库"
                 : item.kind === "MEMORY_CHANGE"
                   ? "长期记忆变更已确认生效"
                   : item.kind === "SPOT_UPDATE"

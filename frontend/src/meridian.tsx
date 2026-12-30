@@ -4,15 +4,19 @@ import "./styles/base.css";
 import { AuthView } from "./features/auth/AuthView";
 import { useAuth } from "./features/auth/useAuth";
 import { GrowthMemoryPage } from "./features/growth/GrowthMemoryPage";
+import { QuickCaptureModal } from "./features/growth/QuickCaptureModal";
 import { useGrowth } from "./features/growth/useGrowth";
 import { MockInterviewPage } from "./features/interview/MockInterviewPage";
 import { useInterview } from "./features/interview/useInterview";
+import { OnboardingGate } from "./features/persona/OnboardingGate";
 import { ProfileProjectsPage } from "./features/persona/ProfileProjectsPage";
 import { ReviewDrawer } from "./features/persona/ReviewDrawer";
 import { usePersona } from "./features/persona/usePersona";
 import { ResumeTargetsPage } from "./features/resume/ResumeTargetsPage";
 import { useResume } from "./features/resume/useResume";
 import { AppShell, type WorkspaceRoom } from "./layouts/AppShell";
+
+const ONBOARDING_SKIP_KEY = "meridian.onboarding.skipped";
 
 export default function Meridian() {
   const auth = useAuth();
@@ -37,8 +41,17 @@ function AuthenticatedWorkspace({
   token: string;
   onLogout: () => void;
 }) {
-  const [room, setRoom] = useState<WorkspaceRoom>("persona");
+  const [room, setRoom] = useState<WorkspaceRoom>("growth");
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(ONBOARDING_SKIP_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [profileHintDismissed, setProfileHintDismissed] = useState(false);
 
   const persona = usePersona(token);
   const projects = persona.state?.profile.projects ?? [];
@@ -52,6 +65,25 @@ function AuthenticatedWorkspace({
 
   const pendingCount = persona.state?.queue.candidates.length ?? 0;
   const profileRevision = persona.state?.profile.revision ?? 0;
+  const pendingCandidates = persona.state?.queue.candidates ?? [];
+
+  const isColdStart =
+    Boolean(persona.state) &&
+    growth.loaded &&
+    !onboardingDismissed &&
+    profileRevision === 0 &&
+    projects.length === 0 &&
+    growth.logs.length === 0 &&
+    pendingCount === 0;
+
+  function dismissOnboarding() {
+    setOnboardingDismissed(true);
+    try {
+      localStorage.setItem(ONBOARDING_SKIP_KEY, "1");
+    } catch {
+      // ignore storage failure
+    }
+  }
 
   function switchRoom(next: WorkspaceRoom) {
     setRoom(next);
@@ -68,6 +100,7 @@ function AuthenticatedWorkspace({
         profileRevision={profileRevision}
         reviewOpen={reviewOpen}
         onOpenReview={() => setReviewOpen(true)}
+        onOpenQuickCapture={() => setQuickCaptureOpen(true)}
         onLogout={onLogout}
       >
         {persona.error && (
@@ -92,7 +125,7 @@ function AuthenticatedWorkspace({
                   className="btn btn-mint btn-sm"
                   onClick={() => setReviewOpen(true)}
                 >
-                  去核对（{pendingCount}）
+                  打开 AI 整理箱
                 </button>
               )}
               <button
@@ -106,37 +139,94 @@ function AuthenticatedWorkspace({
           </div>
         )}
 
-        {room === "persona" && (
-          <ProfileProjectsPage persona={persona} onOpenReview={() => setReviewOpen(true)} />
-        )}
-        {room === "resume" && (
-          <ResumeTargetsPage
-            resume={resume}
-            projects={projects}
-            directions={directions}
-            onGoToProjects={() => setRoom("persona")}
+        {isColdStart ? (
+          <OnboardingGate
+            persona={persona}
+            onSkip={dismissOnboarding}
+            onFinish={() => {
+              dismissOnboarding();
+              setRoom("growth");
+            }}
           />
-        )}
-        {room === "interview" && (
-          <MockInterviewPage
-            interview={interview}
-            version={resume.version}
-            jds={resume.jds}
-            spots={persona.state?.spots ?? []}
-            busyVerify={persona.busy}
-            onVerifySpot={spotId => void persona.requestSpotVerify(spotId)}
-            onOpenReview={() => setReviewOpen(true)}
-            onGoToResume={() => setRoom("resume")}
-          />
-        )}
-        {room === "growth" && (
-          <GrowthMemoryPage
-            growth={growth}
-            jds={resume.jds}
-            onOpenReview={() => setReviewOpen(true)}
-          />
+        ) : (
+          <>
+            {room === "growth" &&
+              profileRevision === 0 &&
+              projects.length === 0 &&
+              !profileHintDismissed && (
+                <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-2.5 rounded-xl bg-surface border border-hairline text-xs text-subink shadow-sm">
+                  <span>
+                    完善个人名片与代表作品后，可解锁定制简历与项目实证模拟面试。
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => switchRoom("persona")}
+                    >
+                      去完善名片
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setProfileHintDismissed(true)}
+                    >
+                      稍后
+                    </button>
+                  </div>
+                </div>
+              )}
+
+            {room === "growth" && (
+              <GrowthMemoryPage
+                growth={growth}
+                jds={resume.jds}
+                pendingCandidates={pendingCandidates}
+                personaBusy={persona.busy}
+                onDecideMemory={(item, action) =>
+                  void persona.decideSingle(item, action).then(() => void growth.refresh())
+                }
+                onOpenReview={() => setReviewOpen(true)}
+              />
+            )}
+            {room === "persona" && (
+              <ProfileProjectsPage persona={persona} onOpenReview={() => setReviewOpen(true)} />
+            )}
+            {room === "resume" && (
+              <ResumeTargetsPage
+                resume={resume}
+                projects={projects}
+                directions={directions}
+                onGoToProjects={() => setRoom("persona")}
+              />
+            )}
+            {room === "interview" && (
+              <MockInterviewPage
+                interview={interview}
+                version={resume.version}
+                jds={resume.jds}
+                spots={persona.state?.spots ?? []}
+                busyVerify={persona.busy}
+                onVerifySpot={spotId => void persona.requestSpotVerify(spotId)}
+                onOpenReview={() => setReviewOpen(true)}
+                onGoToResume={() => setRoom("resume")}
+              />
+            )}
+          </>
         )}
       </AppShell>
+
+      <QuickCaptureModal
+        open={quickCaptureOpen}
+        onClose={() => setQuickCaptureOpen(false)}
+        jds={resume.jds}
+        busy={growth.busy}
+        onSubmit={async input => {
+          const ok = await growth.addLog(input);
+          if (ok) dismissOnboarding();
+          return ok;
+        }}
+      />
 
       {persona.state && (
         <ReviewDrawer
@@ -148,13 +238,7 @@ function AuthenticatedWorkspace({
           busy={persona.busy}
           onDecideSingle={(item, action) =>
             void persona.decideSingle(item, action).then(() => {
-              if (
-                item.kind === "MEMORY" ||
-                item.kind === "MEMORY_CHANGE" ||
-                item.kind === "SPOT_UPDATE"
-              ) {
-                void growth.refresh();
-              }
+              if (item.kind === "MEMORY" || item.kind === "MEMORY_CHANGE") void growth.refresh();
             })
           }
           onConfirmAllFresh={() =>

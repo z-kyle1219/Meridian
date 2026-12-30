@@ -27,8 +27,15 @@ export async function fetchWorkspaceState(token: string) {
   return { queue, profile, spots };
 }
 
-export async function submitProfileIntake(token: string, fields: ProfileFields) {
-  return request<IntakeResponse>("persona/intake", token, fields);
+export async function submitProfileIntake(
+  token: string,
+  fields: ProfileFields,
+  autoConfirm = false
+) {
+  return request<IntakeResponse>("persona/intake", token, {
+    ...fields,
+    ...(autoConfirm ? { auto_confirm: true } : {}),
+  });
 }
 
 export async function submitChatIntake(token: string, turn: number, message: string) {
@@ -57,7 +64,11 @@ export async function uploadResumePdf(token: string, file: File): Promise<Intake
   return body as IntakeResponse;
 }
 
-export async function submitManualProject(token: string, project: ProjectFields) {
+export async function submitManualProject(
+  token: string,
+  project: ProjectFields,
+  autoConfirm = false
+) {
   return request("persona/projects", token, {
     name: project.name,
     role: project.role,
@@ -65,6 +76,7 @@ export async function submitManualProject(token: string, project: ProjectFields)
     tech_stack: project.tech_stack,
     actions: project.actions,
     metrics: project.metrics,
+    ...(autoConfirm ? { auto_confirm: true } : {}),
   });
 }
 
@@ -113,6 +125,7 @@ export async function createPrepLog(
     mood_tag?: string | null;
     related_jd_id?: string | null;
     happened_at?: string | null;
+    is_pinned?: boolean;
   }
 ) {
   return request<PrepLog>("persona/logs", token, {
@@ -121,7 +134,34 @@ export async function createPrepLog(
     ...(payload.mood_tag ? { mood_tag: payload.mood_tag } : {}),
     ...(payload.related_jd_id ? { related_jd_id: payload.related_jd_id } : {}),
     ...(payload.happened_at ? { happened_at: payload.happened_at } : {}),
+    ...(payload.is_pinned ? { is_pinned: true } : {}),
   });
+}
+
+export async function updatePrepLog(
+  token: string,
+  logId: string,
+  payload: {
+    raw_content?: string;
+    log_type?: LogType | null;
+    mood_tag?: string | null;
+    related_jd_id?: string | null;
+    happened_at?: string;
+    is_pinned?: boolean;
+  }
+) {
+  const body: Record<string, unknown> = {};
+  if (payload.raw_content !== undefined) body.raw_content = payload.raw_content;
+  if (payload.log_type !== undefined) body.log_type = payload.log_type;
+  if (payload.mood_tag !== undefined) body.mood_tag = payload.mood_tag;
+  if (payload.related_jd_id !== undefined) body.related_jd_id = payload.related_jd_id;
+  if (payload.happened_at !== undefined) body.happened_at = payload.happened_at;
+  if (payload.is_pinned !== undefined) body.is_pinned = payload.is_pinned;
+  return request<PrepLog>(`persona/logs/${logId}`, token, body, { method: "PATCH" });
+}
+
+export async function deletePrepLog(token: string, logId: string) {
+  await request<unknown>(`persona/logs/${logId}`, token, undefined, { method: "DELETE" });
 }
 
 export async function listPrepLogs(token: string) {
@@ -142,6 +182,7 @@ export async function proposeMemoryChange(
   payload: {
     change_type: "RETRACT" | "SUPERSEDE";
     reason?: string;
+    auto_confirm?: boolean;
     replacement?: {
       memory_type: MemoryPayload["memory_type"];
       content: string;
@@ -153,6 +194,7 @@ export async function proposeMemoryChange(
     change_type: payload.change_type,
     ...(payload.reason?.trim() ? { reason: payload.reason.trim() } : {}),
     ...(payload.replacement ? { replacement: payload.replacement } : {}),
+    ...(payload.auto_confirm ? { auto_confirm: true } : {}),
   });
 }
 

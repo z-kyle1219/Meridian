@@ -22,6 +22,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [activity, setActivity] = useState<ActivitySummary>();
   const [portrait, setPortrait] = useState<GrowthPortrait>();
+  const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,6 +42,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
       setMemories(memRows);
       setActivity(actSummary);
       setPortrait(growthPortrait);
+      setLoaded(true);
     },
     [token, query]
   );
@@ -76,10 +78,11 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
     moodTag: string;
     relatedJdId: string;
     happenedAt: string;
+    isPinned?: boolean;
   }) {
     const content = input.rawContent.trim();
     if (content.length < 2) {
-      setError("微日记至少输入 2 个字");
+      setError("成长记录至少输入 2 个字");
       return false;
     }
     setBusy(true);
@@ -93,9 +96,70 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
         mood_tag: input.moodTag.trim() || null,
         related_jd_id: input.relatedJdId || null,
         happened_at: isoDate,
+        is_pinned: input.isPinned,
       });
       setLogs(prev => [created, ...prev]);
-      setNotice("已记录微日记，AI 正在后台抽取长期记忆候选。");
+      setNotice("已记录到成长时间轴，AI 正在后台悄悄提炼长期记忆。");
+      void refresh();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function editLog(
+    logId: string,
+    patch: {
+      rawContent?: string;
+      logType?: LogType | null;
+      moodTag?: string | null;
+      happenedAt?: string;
+      isPinned?: boolean;
+    }
+  ) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const payload: Parameters<typeof personaApi.updatePrepLog>[2] = {};
+      if (patch.rawContent !== undefined) {
+        const trimmed = patch.rawContent.trim();
+        if (trimmed.length < 2) {
+          setError("成长记录至少输入 2 个字");
+          return false;
+        }
+        payload.raw_content = trimmed;
+      }
+      if (patch.logType !== undefined) payload.log_type = patch.logType;
+      if (patch.moodTag !== undefined) payload.mood_tag = patch.moodTag;
+      if (patch.happenedAt !== undefined && patch.happenedAt) {
+        payload.happened_at = new Date(patch.happenedAt).toISOString();
+      }
+      if (patch.isPinned !== undefined) payload.is_pinned = patch.isPinned;
+
+      const updated = await personaApi.updatePrepLog(token, logId, payload);
+      setLogs(prev => prev.map(row => (row.id === logId ? updated : row)));
+      void refresh();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeLog(logId: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await personaApi.deletePrepLog(token, logId);
+      setLogs(prev => prev.filter(row => row.id !== logId));
+      onQueueChanged?.();
       void refresh();
       return true;
     } catch (err) {
@@ -122,9 +186,13 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
     setError("");
     setNotice("");
     try {
-      await personaApi.proposeMemoryChange(token, memoryId, { change_type: "RETRACT" });
+      await personaApi.proposeMemoryChange(token, memoryId, {
+        change_type: "RETRACT",
+        auto_confirm: true,
+      });
+      await refresh();
       onQueueChanged?.();
-      setNotice("已提交撤回申请，请在右上角「待核对」抽屉确认生效。");
+      setNotice("已撤回该条长期记忆。");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -148,6 +216,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
       await personaApi.proposeMemoryChange(token, memoryId, {
         change_type: "SUPERSEDE",
         reason: input.reason,
+        auto_confirm: true,
         replacement: {
           memory_type: input.memoryType,
           content,
@@ -158,8 +227,9 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
             .slice(0, 10),
         },
       });
+      await refresh();
       onQueueChanged?.();
-      setNotice("已提交记忆更新申请，请在右上角「待核对」抽屉确认替代。");
+      setNotice("长期记忆已更新生效。");
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -174,12 +244,17 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
     memories,
     activity,
     portrait,
+    loaded,
     query,
     busy,
     error,
     notice,
+    setNotice,
+    setError,
     refresh,
     addLog,
+    editLog,
+    removeLog,
     searchMemories,
     requestRetract,
     requestSupersede,

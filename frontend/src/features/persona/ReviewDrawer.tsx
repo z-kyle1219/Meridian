@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { IconCheck, IconClose } from "../../components/ui/Icons";
 import {
   memoryTypeLabels,
@@ -50,6 +50,14 @@ export function ReviewDrawer({
   ) => void;
 }) {
   const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
   if (!open) return null;
 
   const freshCount = queue.candidates.filter(
@@ -65,7 +73,7 @@ export function ReviewDrawer({
       className="drawer-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="全局待核对抽屉"
+      aria-label="AI 整理箱"
       onClick={e => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -74,11 +82,11 @@ export function ReviewDrawer({
         <header className="drawer-head">
           <div>
             <div className="actions-row">
-              <h2 className="mono">待核对更新 · {queue.candidates.length}</h2>
-              {queue.candidates.length > 0 && <span className="pill is-amber">待确认</span>}
+              <h2 className="mono">AI 整理箱 · {queue.candidates.length}</h2>
+              {queue.candidates.length > 0 && <span className="pill is-mint">可随时整理</span>}
             </div>
             <p style={{ fontSize: 12.5, marginTop: 4 }}>
-              所有候选更新需经本人确认后，才会写入求职档案与简历事实库
+              这里安静收纳 AI 异步提炼的建议与代码/面试分析，经你确认后才会并入个人空间
             </p>
           </div>
           <button
@@ -95,7 +103,7 @@ export function ReviewDrawer({
         <div className="drawer-body">
           {queue.candidates.length === 0 ? (
             <div className="empty-box">
-              当前没有待核对项。在「档案与项目」对话或导入 PDF、扫描仓库，或在「模拟面试」结束复盘后，新候选会在这里亮起。
+              整理箱很干净。当你通过 AI 建档、上传 PDF、扫描代码仓库或完成模拟面试复盘后，新的 AI 提炼建议会安静地收纳在这里。
             </div>
           ) : (
             queue.candidates.map(item => {
@@ -587,7 +595,7 @@ export function ReviewDrawer({
 
         <footer className="drawer-footer">
           <span className="mono" style={{ fontSize: 12.5, color: "var(--text-subink)" }}>
-            共 {queue.candidates.length} 项候选等待核对
+            共 {queue.candidates.length} 条 AI 建议等待整理
           </span>
           {freshCount > 0 && (
             <button
@@ -596,7 +604,7 @@ export function ReviewDrawer({
               disabled={busy}
               onClick={onConfirmAllFresh}
             >
-              全部确认入库（{freshCount}）
+              全部收纳入库（{freshCount}）
             </button>
           )}
         </footer>

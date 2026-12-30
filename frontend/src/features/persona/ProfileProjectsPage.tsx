@@ -297,7 +297,7 @@ export function ProfileProjectsPage({
               />
               <div className="actions-row">
                 <button className="btn btn-mint btn-sm" disabled={persona.busy}>
-                  生成待核对资料
+                  保存资料
                 </button>
               </div>
             </form>
@@ -328,7 +328,7 @@ export function ProfileProjectsPage({
               />
               <div className="actions-row">
                 <button className="btn btn-mint btn-sm" disabled={persona.busy}>
-                  保存为待核对项目
+                  保存项目
                 </button>
               </div>
             </form>

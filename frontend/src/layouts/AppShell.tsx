@@ -1,23 +1,24 @@
 import type { ReactNode } from "react";
 import {
-  IconFactCheck,
   IconFileText,
   IconForum,
+  IconInbox,
   IconLogOut,
+  IconPlus,
   IconSparkles,
   IconUser,
 } from "../components/ui/Icons";
 
-export type WorkspaceRoom = "persona" | "resume" | "interview" | "growth";
+export type WorkspaceRoom = "growth" | "persona" | "resume" | "interview";
 
 const roomMeta: Record<
   WorkspaceRoom,
   { label: string; subtitle: string; Icon: typeof IconUser }
 > = {
-  persona: { label: "档案与项目", subtitle: "结构化求职档案与工程项目事实库", Icon: IconUser },
-  resume: { label: "简历与岗位", subtitle: "主简历条目编排与目标岗位定制", Icon: IconFileText },
-  interview: { label: "模拟面试", subtitle: "实证追问 · 影子考官 · 盲区沉淀", Icon: IconForum },
-  growth: { label: "成长画像与记忆", subtitle: "一句话微日记 · 长期记忆 · 成长演进", Icon: IconSparkles },
+  growth: { label: "我的空间", subtitle: "成长记录 · 长期记忆 · 时光概览", Icon: IconSparkles },
+  persona: { label: "档案与项目", subtitle: "个人名片、项目作品与代码实证", Icon: IconUser },
+  resume: { label: "简历与岗位", subtitle: "母版编排与目标岗位定制", Icon: IconFileText },
+  interview: { label: "模拟面试", subtitle: "项目实证追问与复盘沉淀", Icon: IconForum },
 };
 
 export function AppShell({
@@ -27,6 +28,7 @@ export function AppShell({
   profileRevision,
   reviewOpen,
   onOpenReview,
+  onOpenQuickCapture,
   onLogout,
   children,
 }: {
@@ -36,6 +38,7 @@ export function AppShell({
   profileRevision: number;
   reviewOpen: boolean;
   onOpenReview: () => void;
+  onOpenQuickCapture: () => void;
   onLogout: () => void;
   children: ReactNode;
 }) {
@@ -49,7 +52,7 @@ export function AppShell({
             <span className="brand-dot" aria-hidden="true" />
             <div>
               <div className="brand-title">Meridian</div>
-              <div className="brand-sub">AI Career Lab</div>
+              <div className="brand-sub">Personal Growth Space</div>
             </div>
           </div>
 
@@ -79,7 +82,7 @@ export function AppShell({
         <div className="rail-footer">
           <div className="rail-user-bar">
             <div className="rail-stat-pill">
-              <span>档案版本</span>
+              <span>档案快照</span>
               <strong className="mono">v{profileRevision}</strong>
             </div>
             <button
@@ -105,16 +108,32 @@ export function AppShell({
           <div className="topbar-actions">
             <button
               type="button"
-              className={`review-trigger ${reviewOpen ? "is-open" : ""}`}
+              className="btn btn-sm"
+              onClick={onOpenQuickCapture}
+              aria-label="随手记一笔成长记录"
+            >
+              <IconPlus size={14} className="icon-mint" />
+              <span>记一笔</span>
+            </button>
+            <button
+              type="button"
+              className={`inbox-trigger ${reviewOpen ? "is-open" : ""}`}
               onClick={onOpenReview}
               aria-expanded={reviewOpen}
-              aria-label={`打开待核对抽屉，当前 ${pendingCount} 项`}
+              title={
+                pendingCount > 0
+                  ? `AI 整理箱：有 ${pendingCount} 条 AI 提炼内容可随时查看`
+                  : "AI 整理箱：暂无新的 AI 提炼内容"
+              }
+              aria-label={
+                pendingCount > 0
+                  ? `打开 AI 整理箱，有 ${pendingCount} 条待整理建议`
+                  : "打开 AI 整理箱"
+              }
             >
-              <IconFactCheck size={15} className="icon-lime" />
-              <span>待核对</span>
-              <span className={`review-count ${pendingCount === 0 ? "is-zero" : ""}`}>
-                {pendingCount}
-              </span>
+              <IconInbox size={16} />
+              <span className="hidden sm:inline">AI 整理箱</span>
+              {pendingCount > 0 && <span className="inbox-dot" aria-hidden="true" />}
             </button>
           </div>
         </header>
