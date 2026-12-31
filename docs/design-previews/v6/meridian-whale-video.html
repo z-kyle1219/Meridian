@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meridian · 子午线 | 潜行深海，破浪见光</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;900&family=Noto+Serif+SC:wght@600;700;900&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --nav-h: 64px;
+      --ink: #0E1F2D;
+      --ink-soft: #4A5E6D;
+      --ocean-deep: #092132;
+      --ocean-accent: #0F59D4;
+      --ocean-accent-hover: #0B46AA;
+      --sun-gold: #F4B350;
+      --surface: #FFFFFF;
+      --surface-mist: #F5F8FA;
+      --border: rgba(14, 31, 45, 0.08);
+      --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --font-sans: "Manrope", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-serif: "Noto Serif SC", Georgia, serif;
+      --font-mono: "JetBrains Mono", monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      color: var(--ink);
+      background: var(--surface);
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ========================================================================
+       1. ULTRA-CLEAN WHITE TOPBAR (Enterprise Minimalism)
+       ======================================================================== */
+    .topbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 60;
+      height: var(--nav-h);
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1340px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 clamp(20px, 4vw, 48px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink);
+    }
+
+    .brand-mark {
+      width: 28px; height: 28px;
+      border-radius: 7px;
+      background: var(--ocean-deep);
+      color: var(--sun-gold);
+      display: grid;
+      place-items: center;
+    }
+
+    .brand-text { display: flex; align-items: baseline; gap: 8px; }
+    .brand-name { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-sub {
+      font-size: 12px; color: var(--ink-soft); font-weight: 500;
+      padding-left: 8px; border-left: 1px solid rgba(14, 31, 45, 0.16);
+    }
+
+    .nav-links { display: flex; align-items: center; gap: 32px; }
+    .nav-links a {
+      text-decoration: none; font-size: 14px; font-weight: 500;
+      color: #364857; transition: color 160ms ease;
+    }
+    .nav-links a:hover, .nav-links a.is-active { color: var(--ocean-accent); }
+
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+
+    .btn-ghost {
+      padding: 8px 16px; border-radius: 999px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--ink); font-size: 13.5px; font-weight: 600;
+      cursor: pointer; font-family: inherit;
+      transition: background 160ms ease;
+    }
+    .btn-ghost:hover { background: var(--surface-mist); }
+
+    .btn-primary {
+      padding: 8px 20px; border-radius: 999px; border: none;
+      background: var(--ocean-accent); color: #FFFFFF;
+      font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: inherit;
+      transition: background 160ms ease, transform 160ms var(--ease-expo);
+    }
+    .btn-primary:hover { background: var(--ocean-accent-hover); }
+    .btn-primary:active { transform: scale(0.97); }
+
+    /* ========================================================================
+       2. FULL-BLEED CINEMATIC WHALE VIDEO HERO
+       ======================================================================== */
+    .video-hero {
+      position: relative;
+      margin-top: var(--nav-h);
+      height: calc(100vh - var(--nav-h));
+      min-height: 600px;
+      width: 100%;
+      overflow: hidden;
+      background: var(--ocean-deep);
+      display: flex;
+      align-items: center;
+    }
+
+    .hero-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center center;
+      transform: scale(1.02);
+      will-change: transform;
+      z-index: 0;
+    }
+
+    /* Pure untouched video — no dark scrim overlay; typography uses crisp local text-shadow */
+    .hero-scrim {
+      display: none;
+    }
+
+    .hero-inner {
+      position: relative;
+      z-index: 2;
+      max-width: 1340px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 0 clamp(24px, 5vw, 64px);
+    }
+
+    .hero-copy {
+      max-width: 520px;
+      animation: heroEnter 950ms var(--ease-expo) 120ms both;
+    }
+
+    @keyframes heroEnter {
+      from { opacity: 0; transform: translateY(24px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .hero-copy h1 {
+      margin: 0;
+      font-size: clamp(2.8rem, 5.4vw, 4.5rem);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      color: #FFFFFF;
+      text-shadow: 0 8px 32px rgba(6, 18, 28, 0.36);
+    }
+
+    .hero-copy p {
+      margin: 22px 0 0;
+      font-size: 16px;
+      line-height: 1.85;
+      color: rgba(255, 255, 255, 0.9);
+      text-shadow: 0 2px 14px rgba(6, 18, 28, 0.34);
+      max-width: 38ch;
+    }
+
+    .hero-btns {
+      margin-top: 34px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .pill-solid {
+      display: inline-flex; align-items: center; gap: 12px;
+      padding: 13px 26px; border-radius: 999px; border: none;
+      background: rgba(255, 255, 255, 0.95); color: var(--ink);
+      font-size: 14.5px; font-weight: 600; cursor: pointer; font-family: inherit;
+      box-shadow: 0 10px 28px rgba(6, 18, 28, 0.24);
+      transition: transform 200ms var(--ease-expo), background 180ms ease;
+    }
+    .pill-solid:hover { background: #FFFFFF; transform: translateY(-2px); }
+
+    .pill-glass {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 12px 24px; border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.44);
+      background: rgba(9, 28, 44, 0.3);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      color: #FFFFFF; font-size: 14.5px; font-weight: 600;
+      cursor: pointer; font-family: inherit;
+      transition: background 180ms ease, border-color 180ms ease, transform 200ms var(--ease-expo);
+    }
+    .pill-glass:hover {
+      background: rgba(9, 28, 44, 0.52);
+      border-color: rgba(255, 255, 255, 0.82);
+      transform: translateY(-2px);
+    }
+
+    /* Hero Bottom Controls (Matches Reference 2-4) */
+    .hero-controls {
+      position: absolute;
+      left: 0; right: 0; bottom: 26px;
+      z-index: 3;
+      max-width: 1340px;
+      margin: 0 auto;
+      padding: 0 clamp(24px, 5vw, 64px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .ctrl-left { display: flex; align-items: center; gap: 10px; }
+
+    .circle-btn {
+      width: 38px; height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      background: rgba(9, 28, 44, 0.28);
+      backdrop-filter: blur(8px);
+      color: #FFFFFF;
+      display: grid; place-items: center;
+      cursor: pointer;
+      transition: background 180ms ease, border-color 180ms ease;
+    }
+    .circle-btn:hover { background: rgba(255, 255, 255, 0.2); border-color: #FFFFFF; }
+
+    .ctrl-caption {
+      font-size: 12.5px;
+      color: rgba(255, 255, 255, 0.82);
+      margin-left: 6px;
+    }
+
+    .scroll-cue {
+      display: inline-flex; align-items: center; gap: 10px;
+      text-decoration: none; font-size: 13px;
+      color: rgba(255, 255, 255, 0.88);
+      transition: color 180ms ease;
+    }
+    .scroll-cue:hover { color: #FFFFFF; }
+
+    .video-progress {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.16);
+      z-index: 4;
+    }
+    .video-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, rgba(255,255,255,0.65), var(--sun-gold));
+      transition: width 120ms linear;
+    }
+
+    /* ========================================================================
+       3. SCROLL-REVEALED HUMANISTIC STORY & PRODUCT ARCHITECTURE
+       ======================================================================== */
+    .manifesto {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 120px clamp(24px, 5vw, 64px) 72px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 56px;
+      align-items: end;
+    }
+
+    .manifesto h2 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(2rem, 3.4vw, 3rem);
+      line-height: 1.26;
+      color: var(--ink);
+    }
+
+    .manifesto p {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.9;
+      color: var(--ink-soft);
+    }
+
+    .stages-section {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 24px clamp(24px, 5vw, 64px) 120px;
+    }
+
+    .stages-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 26px;
+    }
+
+    .stage-card {
+      padding: 36px 30px;
+      border-radius: 22px;
+      background: var(--surface-mist);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 26px;
+      transition: transform 320ms var(--ease-expo), box-shadow 320ms ease, background 220ms ease;
+    }
+
+    .stage-card:hover {
+      background: #FFFFFF;
+      transform: translateY(-6px);
+      box-shadow: 0 24px 56px rgba(14, 31, 45, 0.08);
+    }
+
+    .stage-step {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ocean-accent);
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+
+    .stage-card h3 {
+      margin: 0 0 12px;
+      font-size: 21px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.35;
+    }
+
+    .stage-card p {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.85;
+      color: var(--ink-soft);
+    }
+
+    .stage-foot {
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: #2B4558;
+      font-weight: 600;
+    }
+
+    /* Final Deep-Sea Climax CTA */
+    .climax {
+      margin-top: 72px;
+      padding: 64px clamp(24px, 5vw, 64px);
+      border-radius: 28px;
+      background:
+        radial-gradient(55% 90% at 88% 18%, rgba(244, 179, 80, 0.28), transparent 65%),
+        linear-gradient(135deg, #092132 0%, #123D59 60%, #165564 100%);
+      color: #FFFFFF;
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) auto;
+      gap: 32px;
+      align-items: center;
+      box-shadow: 0 32px 72px rgba(9, 33, 50, 0.2);
+    }
+    .climax h2 {
+      margin: 0 0 12px;
+      font-family: var(--font-serif);
+      font-size: clamp(1.8rem, 3.1vw, 2.5rem);
+      line-height: 1.3;
+    }
+    .climax p {
+      margin: 0;
+      color: rgba(255, 255, 255, 0.84);
+      font-size: 15.5px;
+      max-width: 50ch;
+      line-height: 1.8;
+    }
+
+    /* Scroll Reveal Animations */
+    .reveal {
+      transition: opacity 760ms var(--ease-expo), transform 760ms var(--ease-expo);
+    }
+    .js-ready .reveal:not(.in) {
+      opacity: 0;
+      transform: translateY(30px);
+    }
+    .reveal-delay-1 { transition-delay: 80ms; }
+    .reveal-delay-2 { transition-delay: 170ms; }
+
+    /* Slide-over Auth Drawer */
+    .scrim {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(9, 28, 44, 0.48); backdrop-filter: blur(5px);
+      opacity: 0; pointer-events: none; transition: opacity 220ms ease;
+    }
+    .scrim.is-open { opacity: 1; pointer-events: auto; }
+    .drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; z-index: 101;
+      width: min(420px, 100vw); background: #FFFFFF;
+      padding: 36px 30px; display: flex; flex-direction: column; justify-content: space-between;
+      transform: translateX(100%); transition: transform 320ms var(--ease-expo);
+      box-shadow: -20px 0 60px rgba(9, 28, 44, 0.2);
+    }
+    .drawer.is-open { transform: translateX(0); }
+    .field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
+    .field input {
+      padding: 12px 14px; border-radius: 10px;
+      border: 1px solid rgba(14, 31, 45, 0.16); background: var(--surface-mist);
+      font-family: inherit; font-size: 14px; color: var(--ink);
+    }
+    .field input:focus { outline: 2px solid var(--ocean-accent); border-color: transparent; background: #fff; }
+
+    @media (max-width: 920px) {
+      .nav-links, .ctrl-caption { display: none; }
+      .manifesto, .stages-grid, .climax { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { transition: none !important; opacity: 1 !important; transform: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <!-- CLEAN WHITE TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#top" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 3v18M3 12h18" />
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Meridian</span>
+          <span class="brand-sub">子午线 · 个人成长空间</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#top" class="is-active">首页</a>
+        <a href="#story">理念</a>
+        <a href="#stages">我的空间</a>
+        <a href="#stages">代码实证</a>
+        <a href="#stages">影子考官</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="btn-ghost" data-auth="login">登录</button>
+        <button type="button" class="btn-primary" data-auth="register">开启空间</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- FULL-BLEED WHALE BREACH VIDEO HERO -->
+  <section class="video-hero" id="top">
+    <video
+      id="hero-video"
+      class="hero-video"
+      src="media/humpback-dawn-clean.mp4"
+      poster="media/humpback-poster.jpg"
+      autoplay
+      loop
+      muted
+      playsinline
+      preload="auto"
+    ></video>
+    <div class="hero-scrim" aria-hidden="true"></div>
+
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <h1>潜行深海<br />破浪见光</h1>
+        <p>
+          把每一次日常排障、源码实证与模拟面试沉淀成自己的经纬。<br />
+          不迎合空洞模板，只让真实成长成为你推开理想大门的底气。
+        </p>
+        <div class="hero-btns">
+          <button type="button" class="pill-solid" data-auth="register">
+            <span>开启我的空间</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          </button>
+          <button type="button" class="pill-glass" data-auth="login">
+            <span>登录工作台</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-controls">
+      <div class="ctrl-left">
+        <button type="button" class="circle-btn" id="btn-play" aria-label="暂停或播放视频" title="暂停 / 播放">
+          <svg id="ic-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+          <svg id="ic-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        </button>
+        <button type="button" class="circle-btn" id="btn-mute" aria-label="开启或关闭海浪环境音" title="开启 / 关闭声音">
+          <svg id="ic-muted" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <svg id="ic-sound" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+        <span class="ctrl-caption" id="sound-label">点击开启立体声海浪与破水原声</span>
+      </div>
+
+      <a href="#story" class="scroll-cue">
+        <span>向下滚动，继续探索</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+      </a>
+    </div>
+
+    <div class="video-progress" aria-hidden="true">
+      <div class="video-progress-fill" id="progress-fill"></div>
+    </div>
+  </section>
+
+  <!-- SCROLL-REVEALED HUMANISTIC STORY -->
+  <section class="manifesto reveal" id="story">
+    <h2>每一场令人屏息的跃出，<br />都始于水下漫长而安静的潜行</h2>
+    <p>
+      求职季最容易让人动摇的，往往不是能力不足，而是努力太散、看不见自己的轨迹。Meridian 把你的日常复盘、真实代码仓实证、岗位定制简历与高压模拟面试连成一条清澈闭环——让你真正看见自己，带着笃定上场。
+    </p>
+  </section>
+
+  <section class="stages-section" id="stages">
+    <div class="stages-grid">
+      <article class="stage-card reveal">
+        <div>
+          <div class="stage-step">01 · 水下蓄势</div>
+          <h3>我的空间 · 长期成长记忆</h3>
+          <p>像发动态一样随手记下今日排障、灵感与复盘。AI 在后台静默提炼长期记忆，由你亲手就地轻确认入库，52 周热力图与时间轴见证你的每一次生长。</p>
+        </div>
+        <div class="stage-foot">微日记 · 语义向量检索 · 52 周热力图</div>
+      </article>
+
+      <article class="stage-card reveal reveal-delay-1">
+        <div>
+          <div class="stage-step">02 · 实证为翼</div>
+          <h3>作品墙与千岗千面定制简历</h3>
+          <p>绑定 GitHub 或源码包完成静态扫描，让项目自带代码级实证徽章。粘贴心仪岗位 JD，一键从母版重排最匹配的亮点并导出 A4 一页高清 PDF。</p>
+        </div>
+        <div class="stage-foot">源码静态扫描 · JD 匹配分 · A4 定制 PDF</div>
+      </article>
+
+      <article class="stage-card reveal reveal-delay-2">
+        <div>
+          <div class="stage-step">03 · 破浪见光</div>
+          <h3>影子考官 · 深度追问与盲区闭环</h3>
+          <p>顺着你的真实项目发起三层递进追问，精准捕获知识盲区并安排后续复测巩固。把紧张留在这里，把胸有成竹带进真正的终面房间。</p>
+        </div>
+        <div class="stage-foot">三层深度追问 · 考官复盘 · 盲区复测闭环</div>
+      </article>
+    </div>
+
+    <div class="climax reveal">
+      <div>
+        <h2>浪尖已起，这一次，带着底气出发</h2>
+        <p>一分钟温和启程：和 AI 聊两句建档、导入旧简历 PDF，或直接走进你的空白成长空间写下第一笔。</p>
+      </div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <button type="button" class="pill-solid" data-auth="register">免费注册体验</button>
+        <button type="button" class="pill-glass" data-auth="login">已有账号登录</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SLIDE-OVER AUTH DRAWER -->
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true">
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:28px;">
+        <span class="brand-name" style="font-size:19px;">Meridian</span>
+        <button type="button" class="btn-ghost" id="close-drawer">关闭</button>
+      </div>
+      <h2 id="auth-title" style="margin:0 0 8px;font-size:24px;">开启你的个人成长空间</h2>
+      <p style="margin:0 0 26px;color:var(--ink-soft);font-size:14px;">所有档案与成长记忆 100% 归你本人所有，AI 绝不擅自篡改。</p>
+      <form id="auth-form" style="display:grid;gap:16px;">
+        <label class="field">邮箱地址<input type="email" placeholder="you@example.com" required /></label>
+        <label class="field">登录密码<input type="password" placeholder="至少 10 个字符" required /></label>
+        <button type="submit" class="btn-primary" style="padding:13px 20px;font-size:15px;" id="auth-submit">注册并进入空间</button>
+        <button type="button" class="btn-ghost" style="border:1px solid var(--border);padding:11px 20px;" id="auth-switch">已有账号？去登录</button>
+      </form>
+    </div>
+    <p style="font-size:12px;color:var(--ink-soft);margin:0;">Meridian · 视频首屏预览版</p>
+  </aside>
+
+  <script>
+    document.documentElement.classList.add("js-ready");
+
+    const video = document.getElementById("hero-video");
+    const btnPlay = document.getElementById("btn-play");
+    const icPause = document.getElementById("ic-pause");
+    const icPlay = document.getElementById("ic-play");
+    const btnMute = document.getElementById("btn-mute");
+    const icMuted = document.getElementById("ic-muted");
+    const icSound = document.getElementById("ic-sound");
+    const soundLabel = document.getElementById("sound-label");
+    const progressFill = document.getElementById("progress-fill");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reduced) {
+      video.pause();
+      icPause.style.display = "none";
+      icPlay.style.display = "block";
+    }
+
+    // Play / Pause control
+    btnPlay.addEventListener("click", () => {
+      if (video.paused) {
+        video.play();
+        icPause.style.display = "block";
+        icPlay.style.display = "none";
+      } else {
+        video.pause();
+        icPause.style.display = "none";
+        icPlay.style.display = "block";
+      }
+    });
+
+    // Native MP4 audio mute / unmute (100% frame-locked H.264 + AAC)
+    btnMute.addEventListener("click", () => {
+      video.muted = !video.muted;
+      const soundOn = !video.muted;
+      soundLabel.textContent = soundOn ? "立体声海浪与破水原声已开启" : "点击开启立体声海浪与破水原声";
+      icMuted.style.display = soundOn ? "none" : "block";
+      icSound.style.display = soundOn ? "block" : "none";
+    });
+
+    // Smooth bottom video progress indicator
+    video.addEventListener("timeupdate", () => {
+      if (video.duration) {
+        progressFill.style.width = `${(video.currentTime / video.duration) * 100}%`;
+      }
+    });
+
+    // Subtle scroll parallax on the hero video
+    if (!reduced) {
+      window.addEventListener("scroll", () => {
+        const y = window.scrollY;
+        if (y < window.innerHeight * 1.2) {
+          video.style.transform = `scale(${(1.02 + y * 0.00018).toFixed(4)}) translate3d(0, ${(y * 0.16).toFixed(1)}px, 0)`;
+        }
+      }, { passive: true });
+    }
+
+    // Scroll reveal for below-the-fold sections
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) {
+          e.target.classList.add("in");
+          io.unobserve(e.target);
+        }
+      });
+    }, { threshold: 0.14 });
+    document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+
+    // Slide-over Auth Drawer
+    const scrim = document.getElementById("scrim");
+    const drawer = document.getElementById("drawer");
+    let reg = true;
+    const sync = () => {
+      document.getElementById("auth-title").textContent = reg ? "开启你的个人成长空间" : "欢迎回到 Meridian";
+      document.getElementById("auth-submit").textContent = reg ? "注册并进入空间" : "立即登录";
+      document.getElementById("auth-switch").textContent = reg ? "已有账号？去登录" : "没有账号？免费注册";
+    };
+    document.querySelectorAll("[data-auth]").forEach((b) => b.addEventListener("click", () => {
+      reg = b.getAttribute("data-auth") === "register";
+      sync(); scrim.classList.add("is-open"); drawer.classList.add("is-open");
+    }));
+    const close = () => { scrim.classList.remove("is-open"); drawer.classList.remove("is-open"); };
+    document.getElementById("close-drawer").addEventListener("click", close);
+    scrim.addEventListener("click", close);
+    document.getElementById("auth-switch").addEventListener("click", () => { reg = !reg; sync(); });
+    document.getElementById("auth-form").addEventListener("submit", (e) => { e.preventDefault(); close(); });
+  </script>
+</body>
+</html>

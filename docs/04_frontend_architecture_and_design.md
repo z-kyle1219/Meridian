@@ -2,7 +2,7 @@
 
 本规范是 Meridian 前端工程与视觉系统的唯一事实源。后端 DTO 字段与路由契约见 [接口契约](03_api_and_dto_contracts.md)，此处不重复抄录字段定义；交付阶段边界见 [架构与交付阶段](01_architecture_and_phases.md)。
 
-> **视觉设计源**：基于 Stitch Design 项目 [Meridian AI Career Workspace](https://stitch.google.com/projects/3058362392434840138) 定稿（官方主题：**墨森实验室 · Forest Ink & Kinetic Mint**）。
+> **视觉设计源**：官方主题升级为 **破晓山海 · Ocean Dawn & Meridian Blue**（未登录首屏采用自研 OpenGL 渲染的 1080p《破晓鲸跃》全屏实景视频 + 极简白底顶栏 + 滑出式鉴权抽屉；登录后工作台延续深海子午蓝侧栏、通透晨雾白画布与澄澈海青/朝阳暖金点缀）。
 
 ---
 
@@ -10,26 +10,27 @@
 
 全局样式变量统一沉淀在 `frontend/src/styles/tokens.css`，业务组件**严禁硬编码十六进制色值、字号或阴影**；换肤或切换深色模式只改 Token 变量。
 
-### 1.1 配色语义（Forest Ink & Kinetic Mint，预留 Dark 变量）
+### 1.1 配色语义（Ocean Dawn & Meridian Blue，预留 Dark 变量）
 
 | 语义角色 | CSS 变量 | 基准值 | 使用边界 |
 |---|---|---|---|
-| 深森主色 / 侧栏与锚点 | `--color-forest` / `--color-forest-hover` | `#0B2820` / `#133C30` | 左侧导航栏底色、主按钮、考官裁决深色卡片、激活态胶囊 |
-| 荧光薄荷 / AI 信号 | `--color-mint` / `--color-mint-soft` / `--color-mint-ink` | `#10E88A` / `#DDFCEE` / `#065F3E` | AI 实时追问高亮、仓库扫描已确认、面试 `PASS` 反馈、匹配分高亮 |
-| 动能酸橙 / 徽章计数 | `--color-lime` | `#C5FF55` | 右上角「待核对」数字计数器、关键高亮徽标 |
-| 警示 / 待核对与盲区 | `--color-amber` / `--color-amber-soft` | `#92400E` / `#FEF3C7` | 待核对提示、知识盲区严重度标签、草稿提醒 |
+| 深海子午蓝 / 侧栏与锚点 | `--color-forest` / `--color-forest-hover` | `#0A2233` / `#13354C` | 左侧导航栏底色、深色考官裁决卡片、首页收口深海背景 |
+| 晴海主行动蓝 | `--color-ocean-cta` / `--color-ocean-cta-hover` | `#0F59D4` / `#0B46AA` | 首页主按钮、鉴权抽屉提交按钮、导航激活文字 |
+| 澄澈海青 / AI 信号 | `--color-mint` / `--color-mint-soft` / `--color-mint-ink` | `#22B8CF` / `#E3F5F8` / `#0C5B6E` | AI 实时追问高亮、仓库扫描已确认、面试 `PASS` 反馈、匹配分高亮 |
+| 破晓暖金 / 徽章高光 | `--color-lime` | `#F5B754` | 档案快照版本号、视频进度高光、品牌罗盘徽标 |
+| 警示 / 待核对与盲区 | `--color-amber` / `--color-amber-soft` | `#9A4A12` / `#FEF2E2` | 待核对提示、知识盲区严重度标签、草稿提醒 |
 | 错误 / 危险操作 | `--color-rose` / `--color-rose-soft` | `#B91C1C` / `#FEE2E2` | 接口报错、评估失败重试框、结束面试/删除警告 |
-| 雾白画布与次级内凹 | `--surface-mist` / `--surface-sage` | `#F4F8F6` / `#E9F2ED` | 主工作区通透底色、输入框/次级胶囊背景 |
-| 雕塑感 Bento 卡片 | `--surface-card` | `#FFFFFF` | 主内容卡片与滑出抽屉，配 `1px solid #D6E4DD` 细描边 |
-| 墨色正文与辅助文字 | `--text-ink` / `--text-subink` | `#0F241E` / `#4D665E` | 高对比正文与次级说明 |
-| 细描边与遮罩 | `--border-hairline` / `--border-rail` / `--scrim` | `#D6E4DD` / `#1D5242` / `rgba(11,40,32,0.40)` | 卡片细线、深森侧栏分割线、抽屉毛玻璃遮罩 |
+| 晨雾画布与浅海内凹 | `--surface-mist` / `--surface-sage` | `#F6F8FA` / `#EBF1F5` | 主工作区通透底色、输入框/次级胶囊背景 |
+| 雕塑感 Bento 卡片 | `--surface-card` | `#FFFFFF` | 主内容卡片与滑出抽屉，配 `1px solid #D7E2EA` 细描边 |
+| 深海墨蓝正文与辅助文字 | `--text-ink` / `--text-subink` | `#0E1F2D` / `#4A5E6D` | 高对比正文与次级说明 |
+| 细描边与遮罩 | `--border-hairline` / `--color-forest-border` / `--scrim` | `#D7E2EA` / `#1F4A66` / `rgba(9,28,44,0.48)` | 卡片细线、深海侧栏分割线、抽屉毛玻璃遮罩 |
 
 ### 1.2 字体、圆角、层次与动效
 
-- **字体栈**：标题用 `Outfit`，中文与正文用 `Plus Jakarta Sans` + `Noto Sans SC` / `"Microsoft YaHei"`，技术栈标签、分数、深度（`深度 2/3`）与指标统一用 `JetBrains Mono` + `font-variant-numeric: tabular-nums`。
-- **圆角阶梯（Sculpted Bento & Floating Pill）**：代码标签 `6px–8px`、侧栏导航/输入框/紧凑条目行 `12px`、Bento 主卡片 `16px`、按钮/模式切换/状态胶囊与「待核对」按钮 `9999px`。
-- **层次原则**：浅雾画布上的 Bento 卡片使用 `1px` 细描边 + 轻墨绿投影 `0 4px 20px rgba(11, 40, 32, 0.04)`；滑出抽屉配 `backdrop-filter: blur(2px)` 遮罩与 `-16px 0 40px rgba(11, 40, 32, 0.16)`。
-- **动效节奏**：控件状态切换 `140ms ease-out`，抽屉滑入 `240ms cubic-bezier(0.2, 0, 0, 1)`，收起 `160ms`。
+- **字体栈**：主界面与标题用 `Manrope` + `Noto Sans SC`，首页人文宣言与章节大标题用 `Noto Serif SC`，技术栈标签、分数、深度（`深度 2/3`）与指标统一用 `JetBrains Mono` + `font-variant-numeric: tabular-nums`。
+- **圆角阶梯（Sculpted Bento & Floating Pill）**：代码标签 `6px–8px`、侧栏导航/输入框/紧凑条目行 `12px`、Bento 主卡片 `18px`、按钮/模式切换/状态胶囊与控制圆钮 `9999px`。
+- **层次原则**：晨雾画布上的 Bento 卡片使用 `1px` 细描边 + 轻深海投影 `0 6px 24px rgba(10, 34, 51, 0.05)`；悬停缓升至 `0 18px 42px rgba(10, 34, 51, 0.09)`；滑出抽屉配 `backdrop-filter: blur(5px)` 遮罩与 `-18px 0 48px rgba(10, 34, 51, 0.20)`。
+- **动效节奏**：统一指数减速曲线 `cubic-bezier(0.16, 1, 0.3, 1)`，控件状态切换 `150ms`，抽屉滑入与房间切换缓入 `280ms–300ms`，首页滚动叙事渐显 `680ms`，完整尊重 `prefers-reduced-motion`。
 
 ---
 
