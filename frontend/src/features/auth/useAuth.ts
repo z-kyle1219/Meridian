@@ -49,5 +49,10 @@ export function useAuth() {
     setError("");
   }
 
-  return { token, registerMode, busy, error, submitAuth, logout, toggleMode };
+  function setMode(nextRegister: boolean) {
+    setRegisterMode(nextRegister);
+    setError("");
+  }
+
+  return { token, registerMode, busy, error, submitAuth, logout, toggleMode, setMode };
 }

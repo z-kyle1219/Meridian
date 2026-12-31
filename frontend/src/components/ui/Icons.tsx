@@ -1,17 +1,21 @@
 import type { LucideProps } from "lucide-react";
 import {
+  ArrowDown,
   ArrowRight,
   Calendar,
   Check,
   ClipboardCheck,
+  Compass,
   Download,
   FileText,
   Inbox,
   Lock,
   LogOut,
   MessageSquare,
+  Pause,
   Pencil,
   Pin,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -22,6 +26,8 @@ import {
   Unlock,
   Upload,
   UserRound,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 
@@ -51,3 +57,9 @@ export const IconInbox = (p: IconProps) => <Inbox {...baseProps} size={16} {...p
 export const IconPin = (p: IconProps) => <Pin {...baseProps} size={16} {...p} />;
 export const IconCalendar = (p: IconProps) => <Calendar {...baseProps} size={16} {...p} />;
 export const IconArrowRight = (p: IconProps) => <ArrowRight {...baseProps} size={16} {...p} />;
+export const IconArrowDown = (p: IconProps) => <ArrowDown {...baseProps} size={16} {...p} />;
+export const IconPlay = (p: IconProps) => <Play {...baseProps} size={15} {...p} />;
+export const IconPause = (p: IconProps) => <Pause {...baseProps} size={15} {...p} />;
+export const IconVolumeOn = (p: IconProps) => <Volume2 {...baseProps} size={15} {...p} />;
+export const IconVolumeOff = (p: IconProps) => <VolumeX {...baseProps} size={15} {...p} />;
+export const IconCompass = (p: IconProps) => <Compass {...baseProps} size={16} {...p} />;

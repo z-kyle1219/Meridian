@@ -1,6 +1,7 @@
 import { useState } from "react";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/landing.css";
 import { AuthView } from "./features/auth/AuthView";
 import { useAuth } from "./features/auth/useAuth";
 import { GrowthMemoryPage } from "./features/growth/GrowthMemoryPage";
@@ -28,6 +29,7 @@ export default function Meridian() {
         error={auth.error}
         onSubmit={auth.submitAuth}
         onToggleMode={auth.toggleMode}
+        onSetMode={auth.setMode}
       />
     );
   }

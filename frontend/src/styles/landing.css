@@ -1,0 +1,606 @@
+/* Meridian Cinema Video Landing Page & Slide-Over Auth Drawer
+   Zero hardcoded hex values — 100% driven by tokens.css */
+
+.landing-page {
+  min-height: 100vh;
+  background: var(--surface-card);
+  color: var(--text-ink);
+  overflow-x: hidden;
+}
+
+/* ---------- Topbar ---------- */
+.landing-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  height: var(--header-height);
+  background: var(--surface-nav-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.landing-topbar-inner {
+  max-width: 1340px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 clamp(20px, 4vw, 48px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.landing-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--text-ink);
+}
+
+.landing-brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--color-forest);
+  color: var(--color-lime);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.landing-brand-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.landing-brand-name {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-ink);
+}
+
+.landing-brand-sub {
+  font-size: 12px;
+  color: var(--text-subink);
+  font-weight: 500;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-hairline);
+}
+
+.landing-nav {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+}
+
+.landing-nav a {
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-subink);
+  transition: color var(--ease-fast);
+}
+
+.landing-nav a:hover,
+.landing-nav a.is-active {
+  color: var(--color-ocean-cta);
+}
+
+.landing-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.landing-btn-ghost {
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background var(--ease-fast);
+}
+
+.landing-btn-ghost:hover {
+  background: var(--surface-mist);
+}
+
+.landing-btn-cta {
+  padding: 8px 20px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--color-ocean-cta);
+  color: var(--hero-white);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background var(--ease-fast), transform var(--ease-fast);
+}
+
+.landing-btn-cta:hover {
+  background: var(--color-ocean-cta-hover);
+}
+
+.landing-btn-cta:active {
+  transform: scale(0.97);
+}
+
+/* ---------- Full-Bleed Video Hero ---------- */
+.landing-hero {
+  position: relative;
+  margin-top: var(--header-height);
+  height: calc(100vh - var(--header-height));
+  min-height: 580px;
+  width: 100%;
+  overflow: hidden;
+  background: var(--color-forest);
+  display: flex;
+  align-items: center;
+}
+
+.landing-hero-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  transform: scale(1.02);
+  will-change: transform;
+  z-index: 0;
+}
+
+.landing-hero-inner {
+  position: relative;
+  z-index: 2;
+  max-width: 1340px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 clamp(24px, 5vw, 64px);
+}
+
+.landing-hero-copy {
+  max-width: 520px;
+  animation: landingHeroIn 860ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+@keyframes landingHeroIn {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.landing-hero-copy h1 {
+  margin: 0;
+  font-size: clamp(2.8rem, 5.4vw, 4.45rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--hero-white);
+  text-shadow: var(--hero-shadow-text);
+}
+
+.landing-hero-copy p {
+  margin: 22px 0 0;
+  font-size: 16px;
+  line-height: 1.85;
+  color: var(--hero-white-soft);
+  text-shadow: var(--hero-shadow-text);
+  max-width: 38ch;
+}
+
+.landing-hero-btns {
+  margin-top: 34px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.landing-pill-solid {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 26px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--hero-white);
+  color: var(--text-ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: var(--shadow-forest);
+  transition: transform var(--ease-fast), box-shadow var(--ease-fast);
+}
+
+.landing-pill-solid:hover {
+  transform: translateY(-2px);
+}
+
+.landing-pill-glass {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hero-border);
+  background: var(--hero-glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--hero-white);
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background var(--ease-fast), border-color var(--ease-fast), transform var(--ease-fast);
+}
+
+.landing-pill-glass:hover {
+  background: var(--hero-glass-hover);
+  border-color: var(--hero-border-hover);
+  transform: translateY(-2px);
+}
+
+.landing-hero-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 26px;
+  z-index: 3;
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 0 clamp(24px, 5vw, 64px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.landing-ctrl-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.landing-circle-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hero-border);
+  background: var(--hero-glass);
+  backdrop-filter: blur(8px);
+  color: var(--hero-white);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background var(--ease-fast), border-color var(--ease-fast);
+}
+
+.landing-circle-btn:hover {
+  background: var(--hero-glass-hover);
+  border-color: var(--hero-white);
+}
+
+.landing-ctrl-caption {
+  font-size: 12.5px;
+  color: var(--hero-white-muted);
+  text-shadow: var(--hero-shadow-text);
+  margin-left: 6px;
+}
+
+.landing-scroll-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  font-size: 13px;
+  color: var(--hero-white-soft);
+  text-shadow: var(--hero-shadow-text);
+  transition: color var(--ease-fast), transform var(--ease-fast);
+}
+
+.landing-scroll-cue:hover {
+  color: var(--hero-white);
+  transform: translateY(2px);
+}
+
+.landing-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--hero-progress-track);
+  z-index: 4;
+}
+
+.landing-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--hero-white-muted), var(--color-lime));
+  transition: width 120ms linear;
+}
+
+/* ---------- Below-the-fold Narrative ---------- */
+.landing-manifesto {
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 112px clamp(24px, 5vw, 64px) 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 52px;
+  align-items: end;
+}
+
+.landing-manifesto h2 {
+  font-family: var(--font-serif);
+  font-size: clamp(2rem, 3.4vw, 2.95rem);
+  line-height: 1.28;
+  color: var(--text-ink);
+}
+
+.landing-manifesto p {
+  font-size: 16px;
+  line-height: 1.9;
+  color: var(--text-subink);
+}
+
+.landing-stages {
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 24px clamp(24px, 5vw, 64px) 112px;
+}
+
+.landing-stages-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.landing-stage-card {
+  padding: 34px 28px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-mist);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  transition: transform var(--ease-enter), box-shadow var(--ease-enter), background var(--ease-fast);
+}
+
+.landing-stage-card:hover {
+  background: var(--surface-card);
+  transform: translateY(-5px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.landing-stage-step {
+  font-size: 12px;
+  color: var(--color-ocean-cta);
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.landing-stage-card h3 {
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 10px;
+  color: var(--text-ink);
+}
+
+.landing-stage-card p {
+  font-size: 14.5px;
+  line-height: 1.85;
+  color: var(--text-subink);
+}
+
+.landing-stage-foot {
+  padding-top: 16px;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 12.5px;
+  color: var(--color-mint-ink);
+  font-weight: 600;
+}
+
+.landing-climax {
+  margin-top: 68px;
+  padding: 60px clamp(24px, 5vw, 64px);
+  border-radius: 26px;
+  background: var(--hero-climax-bg);
+  color: var(--hero-white);
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) auto;
+  gap: 32px;
+  align-items: center;
+  box-shadow: var(--shadow-forest);
+}
+
+.landing-climax h2 {
+  font-family: var(--font-serif);
+  font-size: clamp(1.8rem, 3.1vw, 2.5rem);
+  color: var(--hero-white);
+  margin-bottom: 12px;
+  line-height: 1.3;
+}
+
+.landing-climax p {
+  color: var(--hero-white-muted);
+  font-size: 15.5px;
+  max-width: 50ch;
+  line-height: 1.8;
+}
+
+/* Scroll Reveal */
+.landing-reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity var(--ease-reveal), transform var(--ease-reveal);
+}
+
+.landing-reveal.is-inview {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.landing-delay-1 {
+  transition-delay: 80ms;
+}
+
+.landing-delay-2 {
+  transition-delay: 160ms;
+}
+
+/* ---------- Slide-Over Auth Drawer ---------- */
+.landing-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--scrim);
+  backdrop-filter: blur(5px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ease-enter);
+}
+
+.landing-scrim.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.landing-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 101;
+  width: min(420px, 100vw);
+  background: var(--surface-card);
+  padding: 34px 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transform: translateX(100%);
+  transition: transform var(--ease-enter);
+  box-shadow: var(--shadow-drawer);
+}
+
+.landing-drawer.is-open {
+  transform: translateX(0);
+}
+
+.landing-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 28px;
+}
+
+.landing-drawer-title {
+  font-size: 24px;
+  margin-bottom: 8px;
+}
+
+.landing-drawer-sub {
+  font-size: 14px;
+  color: var(--text-subink);
+  margin-bottom: 24px;
+}
+
+.landing-auth-form {
+  display: grid;
+  gap: 16px;
+}
+
+.landing-btn-submit {
+  width: 100%;
+  padding: 12px 20px;
+  background: var(--color-ocean-cta);
+  color: var(--hero-white);
+}
+
+.landing-btn-submit:hover {
+  background: var(--color-ocean-cta-hover);
+}
+
+.landing-btn-switch {
+  width: 100%;
+}
+
+.landing-drawer-foot {
+  font-size: 12px;
+  color: var(--text-subink);
+  padding-top: 16px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* ---------- Workspace Motion & Polish ---------- */
+.app-canvas > * {
+  animation: workspaceFadeIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes workspaceFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.card {
+  transition: transform var(--ease-fast), box-shadow var(--ease-enter), border-color var(--ease-fast);
+}
+
+.card:hover {
+  box-shadow: var(--shadow-card-hover);
+}
+
+@media (max-width: 920px) {
+  .landing-nav,
+  .landing-ctrl-caption,
+  .landing-brand-sub {
+    display: none;
+  }
+
+  .landing-manifesto,
+  .landing-stages-grid,
+  .landing-climax {
+    grid-template-columns: 1fr;
+  }
+
+  .landing-manifesto {
+    padding-top: 72px;
+    gap: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero-copy,
+  .landing-reveal,
+  .app-canvas > * {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

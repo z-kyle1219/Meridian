@@ -1,48 +1,69 @@
-/* Meridian Design System Tokens — 墨森实验室 · Forest Ink & Kinetic Mint */
+/* Meridian Design System Tokens — 破晓山海 · Ocean Dawn & Meridian Blue */
 
 :root {
-  /* Core brand & split-tone palette */
-  --color-forest: #0b2820;
-  --color-forest-hover: #133c30;
-  --color-forest-border: #1d5242;
+  /* Core brand & deep-ocean rail palette */
+  --color-forest: #0a2233;
+  --color-forest-hover: #13354c;
+  --color-forest-border: #1f4a66;
 
-  /* AI signal & verification accents */
-  --color-mint: #10e88a;
-  --color-mint-soft: #ddfcee;
-  --color-mint-ink: #065f3e;
-  --color-lime: #c5ff55;
+  /* Primary ocean CTA & sunrise signal accents */
+  --color-ocean-cta: #0f59d4;
+  --color-ocean-cta-hover: #0b46aa;
+  --color-mint: #22b8cf;
+  --color-mint-soft: #e3f5f8;
+  --color-mint-ink: #0c5b6e;
+  --color-lime: #f5b754;
 
   /* Status semantics */
-  --color-amber: #92400e;
-  --color-amber-soft: #fef3c7;
+  --color-amber: #9a4a12;
+  --color-amber-soft: #fef2e2;
   --color-rose: #b91c1c;
   --color-rose-soft: #fee2e2;
 
-  /* GitHub-style 5-level activity heatmap ramp */
-  --heatmap-0: #ebedf0;
-  --heatmap-1: #9be9a8;
-  --heatmap-2: #40c463;
-  --heatmap-3: #30a14e;
-  --heatmap-4: #216e39;
-  --heatmap-border: rgba(27, 31, 35, 0.06);
+  /* Ocean-depth 5-level activity heatmap ramp */
+  --heatmap-0: #e8eef2;
+  --heatmap-1: #b2e2ec;
+  --heatmap-2: #5bc0d4;
+  --heatmap-3: #1e8ba3;
+  --heatmap-4: #0e5b6e;
+  --heatmap-border: rgba(10, 34, 51, 0.07);
 
   /* Surfaces */
-  --surface-mist: #f4f8f6;
-  --surface-sage: #e9f2ed;
-  --surface-sage-deep: #e1ece6;
+  --surface-mist: #f6f8fa;
+  --surface-sage: #ebf1f5;
+  --surface-sage-deep: #dfe8ee;
   --surface-card: #ffffff;
+  --surface-nav-glass: rgba(255, 255, 255, 0.94);
 
   /* Text & borders */
-  --text-ink: #0f241e;
-  --text-subink: #4d665e;
-  --text-on-forest: #f2fbf7;
-  --text-on-forest-muted: #98b8ac;
-  --border-hairline: #d6e4dd;
-  --scrim: rgba(11, 40, 32, 0.42);
+  --text-ink: #0e1f2d;
+  --text-subink: #4a5e6d;
+  --text-on-forest: #f3f8fb;
+  --text-on-forest-muted: #99b4c6;
+  --border-hairline: #d7e2ea;
+  --scrim: rgba(9, 28, 44, 0.48);
+
+  /* Landing cinema hero tokens */
+  --hero-white: #ffffff;
+  --hero-white-soft: rgba(255, 255, 255, 0.9);
+  --hero-white-muted: rgba(255, 255, 255, 0.82);
+  --hero-glass: rgba(9, 28, 44, 0.3);
+  --hero-glass-hover: rgba(9, 28, 44, 0.52);
+  --hero-border: rgba(255, 255, 255, 0.44);
+  --hero-border-hover: rgba(255, 255, 255, 0.84);
+  --hero-progress-track: rgba(255, 255, 255, 0.18);
+  --hero-shadow-text: 0 6px 28px rgba(6, 18, 28, 0.38);
+  --hero-climax-bg: radial-gradient(
+      55% 90% at 88% 18%,
+      rgba(245, 183, 84, 0.28),
+      transparent 65%
+    ),
+    linear-gradient(135deg, #092132 0%, #123d59 60%, #165564 100%);
 
   /* Typography */
-  --font-display: "Outfit", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  --font-body: "Plus Jakarta Sans", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-display: "Manrope", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-serif: "Noto Serif SC", Georgia, serif;
+  --font-body: "Manrope", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", Consolas, "Courier New", monospace;
 
   /* Spacing & shell dimensions */
@@ -59,16 +80,18 @@
   --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-lg: 18px;
   --radius-pill: 9999px;
 
   /* Elevation */
-  --shadow-card: 0 4px 20px rgba(11, 40, 32, 0.04);
-  --shadow-forest: 0 10px 28px rgba(11, 40, 32, 0.14);
-  --shadow-drawer: -16px 0 40px rgba(11, 40, 32, 0.18);
+  --shadow-card: 0 6px 24px rgba(10, 34, 51, 0.05);
+  --shadow-card-hover: 0 18px 42px rgba(10, 34, 51, 0.09);
+  --shadow-forest: 0 12px 32px rgba(10, 34, 51, 0.16);
+  --shadow-drawer: -18px 0 48px rgba(10, 34, 51, 0.2);
 
   /* Motion */
-  --ease-fast: 140ms ease-out;
-  --ease-enter: 240ms cubic-bezier(0.2, 0, 0, 1);
-  --ease-exit: 160ms cubic-bezier(0.3, 0, 1, 1);
+  --ease-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-enter: 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: 180ms cubic-bezier(0.3, 0, 1, 1);
+  --ease-reveal: 680ms cubic-bezier(0.16, 1, 0.3, 1);
 }
