@@ -9,8 +9,9 @@
 | 模型 | 字段和约束 |
 |---|---|
 | Evidence | source_type str，source_id Id，item_key str，同一来源内稳定 |
-| Project | id Id，name str，role str?，description str，tech_stack list[str]，actions list[str]，metrics dict[str,str] |
-| Profile | revision int，school、major、grade 各 str? 最长 64，github_url HttpUrl?，city str?，bio str?（最长 240），target_directions list[str]，campus_experiences list[str]，projects list[Project] |
+| MediaAsset | id Id，purpose Literal['LOG_ATTACHMENT','PROFILE_AVATAR','PROFILE_COVER','PROJECT_COVER']，mime_type str，byte_size int，width int?，height int?，url str（`/api/v1/media/{id}`），created_at ts |
+| Project | id Id，name str，role str?，description str，tech_stack list[str]，actions list[str]，metrics dict[str,str]，cover_media_id Id?，cover_url str? |
+| Profile | revision int，school、major、grade 各 str? 最长 64，github_url HttpUrl?，city str?，bio str?（最长 240），avatar_media_id Id?，avatar_url str?，cover_media_id Id?，cover_url str?，target_directions list[str]，campus_experiences list[str]，projects list[Project] |
 | Candidate | id Id，kind Literal，evidence Evidence，payload 按 kind 判别，confirmation_status 枚举，base_revision int? |
 | Decision | kind，id Id，action CONFIRM 或 REJECT，edited_payload 可选且仅确认时允许，禁止改归属和来源 |
 | Spot | id Id，skill_tag str，severity int 1 至 5，status，expected_standard str，action_item str，evidence Evidence |
@@ -63,8 +64,9 @@ Candidate 的 kind 对应 profile_changes.kind 或 REPO_SCAN、BLIND_SPOT、MEMO
 | GET /interviews/{id}/events | → text/event-stream |
 
 Phase 2 新增：
-- 成长记录：`POST /persona/logs`（raw_content、log_type?、mood_tag?、related_jd_id?、happened_at?、is_pinned?），`GET /persona/logs`、`GET /persona/logs/{id}` 返回成长时间轴、置顶标记与抽取状态；`PATCH /persona/logs/{id}` 编辑原文、分类、心情、发生时间或置顶标记（不重复触发 AI 抽取，非本人返回 404）；`DELETE /persona/logs/{id}` 删除记录并清理关联未确认候选，保留已确认长期记忆（非本人返回 404）。
-- 记忆与去任务化直生效：`GET /persona/memories` 读取有效记忆，`POST /persona/memories/{id}/changes` 提议撤回或替代。手填档案（`POST /persona/intake` 手填模式）、手填项目（`POST /persona/projects`）与手动修改记忆（`POST /persona/memories/{id}/changes`）支持可选参数 `auto_confirm: bool = false`：默认 `false` 保持待确认行为；前端用户亲手提交时传 `true`，在同一数据库事务内写入审计轨迹、更新正式记录、重算快照并递增 `revision`。
+- 成长记录：`POST /persona/logs`（raw_content、log_type?、mood_tag?、related_jd_id?、happened_at?、is_pinned?、image_media_ids?，按输入顺序去重且上限 9 张，超限返回 `422`），`GET /persona/logs`、`GET /persona/logs/{id}` 返回成长时间轴、置顶标记、配图列表（`images: list[MediaAsset]`）与抽取状态；`PATCH /persona/logs/{id}` 编辑原文、分类、心情、发生时间、置顶标记或配图列表（不重复触发 AI 抽取，非本人返回 `404`）；`DELETE /persona/logs/{id}` 删除记录并清理关联未确认候选与不再被引用的孤立图片，保留已确认长期记忆（非本人返回 `404`）。
+- 受控图片资产（Slice P2-7，挂专属 `MediaRoute` 统一返回可读 `422` 文案）：`POST /media/images`（`multipart/form-data`，字段 `file` 与可选 `purpose`，默认 `LOG_ATTACHMENT`）校验真实图片魔数与可解码性（非法格式或损坏图返回 `415`）及体积上限（超限返回 `413`），写入私有存储与 `user_media` 并返回 `201` + `MediaAsset`；`GET /media/{id}` 经 Bearer 鉴权校验归属后输出原始图片流（`Cache-Control: private, max-age=3600`、`X-Content-Type-Options: nosniff`，跨账号或不存在返回 `404`）；`DELETE /media/{id}` 校验归属，若仍被档案/项目/日志引用返回 `409`，未引用则删除记录与私有文件并返回 `204`（跨账号或不存在返回 `404`）。所有绑定 `media_id` 的业务接口均校验归属本人且存在（跨账号或不存在统一返回 `404`）。
+- 记忆与去任务化直生效：`GET /persona/memories` 读取有效记忆，`POST /persona/memories/{id}/changes` 提议撤回或替代。手填档案（`POST /persona/intake` 手填模式，支持 `avatar_media_id` 与 `cover_media_id`，传 `null` 清空）、手填项目（`POST /persona/projects`，支持 `cover_media_id`）与手动修改记忆（`POST /persona/memories/{id}/changes`）支持可选参数 `auto_confirm: bool = false`：默认 `false` 保持待确认行为；前端用户亲手提交时传 `true`，在同一数据库事务内写入审计轨迹、更新正式记录、重算快照并递增 `revision`，并在替换/清空头像或封面后回收旧孤立图片。另增 `PATCH /persona/projects/{id}` 直接编辑已确认项目基础字段或 `cover_media_id`（传 `null` 清空），同一事务内写入 `profile_changes` 审计、重算快照、递增 `revision` 并回收旧孤立封面图，返回更新后的 `Project`（非本人返回 `404`）。
 - 聚合视图与历史面试：`GET /persona/activity` 接收时区与日期范围返回日聚合；`GET /persona/portrait` 返回自述/实测成长画像与认知演进；`GET /interviews` 返回当前用户的历史模拟面试摘要列表（session_id、session_mode、target_jd_id、overall_score、summary、started_at、ended_at），供成长时间轴聚合与面试回看。
 - 盲区复测（Slice P2-3）：`POST /persona/spots/{id}/verify` 提议 VERIFYING，确认后通过原开场接口传 REGRESSION_DRILL 与 spot_ids，简历可空。
 

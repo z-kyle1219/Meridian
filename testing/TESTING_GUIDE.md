@@ -35,6 +35,7 @@ Meridian 新架构测试统一位于 `backend/tests/`，按核心层与业务模
 | `backend/tests/test_skeleton.py` | 数据库连通性、`pgvector` 扩展、`/health` 正常与断库 `503` |
 | `backend/tests/test_cors.py` | 本地前端源白名单与预检请求头（`Authorization`、`Idempotency-Key`） |
 | `backend/tests/test_persona.py` | 账号鉴权、档案/项目/仓库/盲区/记忆候选流、并发锁与快照一致性 |
+| `backend/tests/test_media.py` | *（随 Slice P2-7 引入）* 受控图片上传、魔数/体积校验、跨租户隔离、成长记录 9 图上限、名片/项目封面联动与孤立文件清理 |
 | `backend/tests/test_resume.py` | *（随 Slice 4 引入）* JD 预览核对、母版/定制版不可变历史、锁定项与 Typst PDF |
 | `backend/tests/test_interview.py` | *（随 Slice 6 引入）* 开场选题、双角色路由、幂等提交键、SSE 与异步复盘 |
 

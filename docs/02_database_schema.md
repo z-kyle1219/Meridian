@@ -1,6 +1,6 @@
 # Meridian 数据库规范
 
-对应 [阶段计划](01_architecture_and_phases.md) 与 [服务契约](03_api_and_dto_contracts.md)。目标为 PostgreSQL 16 + pgvector。共 11 张核心表和 1 张候选变更辅助表。下列为最终结构，按切片逐步落地。
+对应 [阶段计划](01_architecture_and_phases.md) 与 [服务契约](03_api_and_dto_contracts.md)。目标为 PostgreSQL 16 + pgvector。共 12 张核心表和 1 张候选变更辅助表。下列为最终结构，按切片逐步落地。
 
 ## 记法与公共约束
 
@@ -22,7 +22,7 @@ email varchar(120) UNIQUE，password_hash varchar(255)，nickname varchar(64)?�
 
 ### user_profiles
 
-user_id UNIQUE，school VARCHAR(64)?，major VARCHAR(64)?，grade VARCHAR(64)?，github_url TEXT?，city varchar(32)?，bio text?（个人名片一句话介绍，Phase 2 迁移 `0014` 增补），target_directions text[]，campus_experiences JSONB 数组，persona_snapshot JSONB 对象，revision bigint=0，updated_at ts。注册创建空档案。revision 为用户所有正式画像变更的并发版本。
+user_id UNIQUE，school VARCHAR(64)?，major VARCHAR(64)?，grade VARCHAR(64)?，github_url TEXT?，city varchar(32)?，bio text?（个人名片一句话介绍，Phase 2 迁移 `0014` 增补），avatar_media_id uuid?（个人头像，Phase 2 迁移 `0015` 增补，复合外键 `(user_id, avatar_media_id)` 指向 `user_media(user_id, id)`），cover_media_id uuid?（名片顶部封面图，Phase 2 迁移 `0015` 增补，复合外键 `(user_id, cover_media_id)` 指向 `user_media(user_id, id)`），target_directions text[]，campus_experiences JSONB 数组，persona_snapshot JSONB 对象，revision bigint=0，updated_at ts。注册创建空档案。revision 为用户所有正式画像变更的并发版本。
 
 ### profile_changes（辅助）
 
@@ -32,7 +32,7 @@ kind text（PROFILE、PROJECT、REPO、ASSESSMENT、SPOT_UPDATE、ACTIVITY），
 
 ### projects
 
-name varchar(100)，role text?，description text，tech_stack text[]，actions JSONB 数组，metrics JSONB 对象，source_change_id uuid FK profile_changes，created_at ts，updated_at ts。I(user_id,updated_at)。只存正式经历，同名不自动合并。
+name varchar(100)，role text?，description text，tech_stack text[]，actions JSONB 数组，metrics JSONB 对象，cover_media_id uuid?（项目封面图/成果截图，Phase 2 迁移 `0015` 增补，复合外键 `(user_id, cover_media_id)` 指向 `user_media(user_id, id)`），source_change_id uuid FK profile_changes，created_at ts，updated_at ts。I(user_id,updated_at)。只存正式经历，同名不自动合并。
 
 ### project_repos
 
@@ -66,7 +66,11 @@ skill_tag text，category text（TECH_DEPTH、ARCHITECTURE、PROJECT_TRUTH、EXP
 
 ### prep_logs（Phase 2）
 
-log_type text?（DAILY_PREP、REAL_INTERVIEW、CODE_UPDATE、REFLECTION），raw_content text，mood_tag text?（心情/状态标签，如 BREAKTHROUGH、REFLECTION、CONFUSED、CHARGING 等），is_pinned boolean=false（Phase 2 迁移 `0014` 增补，成长时间轴高光置顶），related_jd_id uuid? FK target_jds，extraction_status task，happened_at ts=now()，created_at ts。I(user_id,happened_at)。未分类时允许空值，原文直接展示，支持编辑与删除（删除时清理关联的未确认候选，保留已确认长期记忆），活动统计取已确认 ACTIVITY 候选与有效记录。
+log_type text?（DAILY_PREP、REAL_INTERVIEW、CODE_UPDATE、REFLECTION），raw_content text，mood_tag text?（心情/状态标签，如 BREAKTHROUGH、REFLECTION、CONFUSED、CHARGING 等），is_pinned boolean=false（Phase 2 迁移 `0014` 增补，成长时间轴高光置顶），image_media_ids uuid[]（Phase 2 迁移 `0015` 增补，默认空数组，CHECK 长度 `<= 9`，由 Service 校验每项均属本人 `user_media` 且去重），related_jd_id uuid? FK target_jds，extraction_status task，happened_at ts=now()，created_at ts。I(user_id,happened_at)。未分类时允许空值，原文直接展示，支持编辑与删除（删除记录或移除配图时清理关联的未确认候选与不再被引用的孤立图片资产，保留已确认长期记忆），活动统计取已确认 ACTIVITY 候选与有效记录。
+
+### user_media（Phase 2 迁移 `0015_media_and_images`）
+
+purpose text（`LOG_ATTACHMENT`、`PROFILE_AVATAR`、`PROFILE_COVER`、`PROJECT_COVER`），storage_key text UNIQUE（私有存储相对键，严禁对外暴露），mime_type varchar(32)（仅 `image/png`、`image/jpeg`、`image/webp`），byte_size int（正整数且 `<= 5242880`），width smallint?，height smallint?，created_at ts。I(user_id,purpose,created_at)。所有个人空间图片均经此表登记与归属校验；当关联的成长记录删除、编辑去图，或头像/名片封面/项目封面替换及清空时，若 `user_media` 不再被任何表引用，事务提交后同步删除数据库行与本地私有文件。
 
 ### prep_memories（Phase 2）
 
@@ -91,5 +95,5 @@ WHERE confirmation_status = 'CONFIRMED'
 
 1. 只针对空白新版库。配置异步连接和单一 metadata。首版仅执行 `CREATE EXTENSION IF NOT EXISTS vector` 与 users 建表，检查扩展权限。禁止 create_all、旧库 stamp、SQLite 读入及兼容分支。
 2. 随 [切片](01_architecture_and_phases.md) 增加 revision。先建档案、确认类型和候选，再建项目及仓库。母版先建无 JD 版本表，下一片建 target_jds 再补定制字段和约束。随后建场次、轮次及盲区。枚举值随使用方引入。
-3. Phase 2 才建日志、记忆与复测约束。Phase 3 复用扫描和渲染字段，确有结构变化再迁移。
+3. Phase 2 才建日志、记忆、复测约束与受控图片资产表（`0015_media_and_images`）。Phase 3 复用扫描和渲染字段，确有结构变化再迁移。
 4. 每版审阅生成 SQL，独立空测试库运行 `alembic upgrade head`，检查单 head、外键、默认值、越权引用和重复提交。仅在一次性测试库做回退再升级。禁止回退时级联删除共享扩展。

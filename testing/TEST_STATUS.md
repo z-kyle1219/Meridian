@@ -8,9 +8,9 @@
 
 | 维度 | 当前状态 |
 |---|---|
-| 所属阶段 | `Phase 2` 长期记忆与个人成长空间（已全部收官） |
+| 所属阶段 | `Phase 2` 长期记忆与个人成长空间（规划新增 `Slice P2-7`） |
 | 当前所处切片 | `Slice P2-6` 全足迹聚合成长时间轴（高光/按月/类型/标签筛选）、个人名片与作品集卡片墙（PASS） |
-| 下一目标切片 | `Phase 3` 多语言 Tree-sitter 扫描、一页排版自适应与高级交互（待开启） |
+| 下一目标切片 | `Slice P2-7` 统一受控图片资产、成长记录最多 9 图与名片/作品集视觉化升级（文档已定稿，待施工） |
 | 数据库 Alembic Head | `0014_personal_space`（无新增 DDL 迁移；上一迁移带数据回退 `0014_personal_space → 0013_regression_drill → 0014_personal_space` 已通过） |
 
 ---
@@ -36,10 +36,11 @@
 | Slice P2-3 · 盲区复测闭环（`VERIFYING` → `REGRESSION_DRILL` → `MASTERED`） | PASS | `0013_regression_drill`、`POST /persona/spots/{id}/verify` 与复测通过/失败契约用例通过 |
 | Slice P2-5 · 个人空间骨架、冷启动引导、去任务化与成长记录编辑/删除 | PASS | `0014_personal_space`、`PATCH/DELETE /persona/logs/{id}`、`GET /interviews`、`auto_confirm=true`、「我的空间」双 Tab、时间胶囊/心情写作框、AI 就地轻确认与全局「+ 记一笔 / AI 整理箱」通过 |
 | Slice P2-6 · 全足迹聚合成长时间轴与名片作品集卡片墙 | PASS | `GrowthTimeline.tsx` 五源足迹聚合与多维筛选、`ProfileProjectsPage.tsx` 名片+技能云+作品集卡片墙、`IntakeAssistantDrawer.tsx` 按需唤起抽屉与面试历史回看通过 |
+| Slice P2-7 · 统一受控图片资产、成长记录配图与名片/作品集视觉化 | PLANNED | 见 [图片资产接口契约](../docs/03_api_and_dto_contracts.md)，待实现 |
 
 ---
 
 ## 4. 当前已知风险与待办事项
 
 1. **视觉 OCR 实机配置提示（Phase 1 遗留）**：本地 `.env` 中 `JD_VISION_MODEL=deepseek-flash` 需确认上游支持多模态图片输入后再补验纯图片扫描件 PDF 与截图 JD 的 L4 冒烟。
-2. **下一阶段**：Phase 2 全部 6 个切片已通过验收，随时可准备独立 Git 提交，或按需开启 Phase 3。
+2. **下一阶段**：`Slice P2-7`（统一受控图片资产与视觉化升级）项目文档与测试规范已定稿，待确认后开始施工。

@@ -53,6 +53,7 @@
 - **成长记录编辑、删除与资产保护（Slice P2-5）**：支持通过 `PATCH /persona/logs/{id}` 编辑原文、分类、心情（`mood_tag`）、补录日期（`happened_at`）与高光置顶（`is_pinned`），编辑默认不重复触发 AI 抽取，且跨时区热力图计数随日期修改联动；`DELETE /persona/logs/{id}` 同步清理关联未确认候选，但**保留已确认入库的长期记忆**；跨账号编辑/删除必须返回 `404`；纯空格、超长 `bio`、非法 `mood_tag` 或越权附加字段均返回专属 `422`。
 - **手写直生效（`auto_confirm`）原子性与兼容（Slice P2-5）**：手填档案、手填项目与手动修改记忆接口在 `auto_confirm=true` 时须在同一事务内完成 `profile_changes` 审计落库、正式表更新、快照重算与单次 `revision` 递增；默认 `auto_confirm=false` 保持原有待确认契约不变，不破坏既有 L2 契约用例。
 - **全足迹聚合成长时间轴与历史面试隔离（Slice P2-6）**：`GET /interviews` 仅返回当前 `Actor` 的历史模拟面试摘要，绝不泄露他人场次；`target_jds` 状态变更同步刷新 `updated_at` 供时间轴展示；迁移 `0014` 须经带数据回退（`0014_personal_space → 0013_regression_drill → 0014_personal_space`）验证无损；前端通过桌面 `1440×900` 与窄屏 `768×806` 双视口、冷启动引导与真实长中文数据双状态实屏自查。
+- **统一受控图片资产与视觉化升级（Slice P2-7）**：`POST /media/images` 拒绝伪造扩展名或损坏图片（`415`）与超体积文件（`413`）；`GET/DELETE /media/{id}` 严格执行租户隔离（跨账号 `404`），删除仍被引用的媒体返回 `409`，响应不泄露磁盘路径；成长记录配图超上限返回 `422`，引用他人或不存在 `media_id` 返回 `404`，编辑去图或删记录后同步回收孤立图片且保护已确认长期记忆；名片头像/封面与 `PATCH /persona/projects/{id}` 封面更新/清空均须递增 `revision`、写入审计并回收旧孤立图；迁移 `0015_media_and_images` 须经带数据回退（`0015_media_and_images → 0014_personal_space → 0015_media_and_images`）校验；前端通过双视口真图渲染、九宫格排版与 Lightbox 预览实屏自查。
 - **盲区复测闭环（Slice P2-3）**：申请复测确认进入 `VERIFYING` 后方可开启 `REGRESSION_DRILL`（仅考指定盲区，简历可空）；复测通过且经确认后具备解决证据与时间方可转为 `MASTERED`，失败保持未掌握。
 
 ---
