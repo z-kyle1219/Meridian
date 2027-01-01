@@ -9,7 +9,6 @@ import {
   IconImage,
   IconPlus,
   IconSparkles,
-  IconTrash,
   IconUser,
 } from "../../components/ui/Icons";
 import { ImageLightbox, type LightboxItem } from "../../components/ui/ImageLightbox";
@@ -170,7 +169,7 @@ export function ProfileProjectsPage({
       {/* 顶部：带氛围封面与自定义头像的个人名片卡 */}
       <section className="bg-surface border border-hairline rounded-2xl overflow-hidden shadow-sm flex flex-col">
         {/* 顶部封面图 */}
-        <div className="relative h-36 sm:h-44 w-full bg-gradient-to-r from-forest via-forest-hover to-ocean-cta/80 overflow-hidden group">
+        <div className="relative h-36 sm:h-44 w-full bg-gradient-to-r from-forest via-forest-hover to-mint-ink overflow-hidden group">
           {profile.cover_url && (
             <button
               type="button"
@@ -202,28 +201,16 @@ export function ProfileProjectsPage({
               e.target.value = "";
             }}
           />
-          <div className="absolute top-3 right-3 flex items-center gap-1.5">
+          <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
             <button
               type="button"
               disabled={persona.busy || uploadingSlot === "cover"}
               onClick={() => coverInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-forest/75 hover:bg-forest text-white text-xs font-medium border border-white/20 backdrop-blur-sm transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-forest hover:bg-forest-hover text-white text-xs font-medium border border-forest-border shadow-sm transition-colors"
             >
               <IconCamera size={13} />
               <span>{uploadingSlot === "cover" ? "上传中…" : profile.cover_url ? "更换封面" : "上传封面"}</span>
             </button>
-            {profile.cover_url && (
-              <button
-                type="button"
-                disabled={persona.busy}
-                onClick={() => void persona.updateProfileMedia({ cover_media_id: null })}
-                aria-label="移除封面图"
-                title="移除封面图"
-                className="w-7 h-7 rounded-full bg-forest/75 hover:bg-rose text-white inline-flex items-center justify-center border border-white/20 backdrop-blur-sm transition-colors"
-              >
-                <IconTrash size={12} />
-              </button>
-            )}
           </div>
         </div>
 
@@ -287,16 +274,6 @@ export function ProfileProjectsPage({
                       <IconCheck size={11} />
                       <span>v{profile.revision}</span>
                     </span>
-                  )}
-                  {profile.avatar_url && (
-                    <button
-                      type="button"
-                      disabled={persona.busy}
-                      onClick={() => void persona.updateProfileMedia({ avatar_media_id: null })}
-                      className="text-xs text-subink hover:text-rose transition-colors"
-                    >
-                      移除头像
-                    </button>
                   )}
                 </div>
               </div>
@@ -455,7 +432,7 @@ export function ProfileProjectsPage({
                         void deleteMediaImage(token, newProjectCover.id).catch(() => {});
                         setNewProjectCover(null);
                       }}
-                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-forest/80 text-white inline-flex items-center justify-center"
+                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-forest hover:bg-forest-hover text-white shadow-sm inline-flex items-center justify-center"
                     >
                       <IconClose size={13} />
                     </button>
@@ -532,8 +509,8 @@ export function ProfileProjectsPage({
                           className="w-full h-full object-cover"
                         />
                       </button>
-                      <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                        <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-forest/80 hover:bg-forest text-white text-xs border border-white/20">
+                      <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+                        <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-forest hover:bg-forest-hover text-white text-xs border border-forest-border shadow-sm transition-colors">
                           <IconCamera size={12} />
                           <span>{isUploadingCover ? "上传中…" : "更换封面"}</span>
                           <input
@@ -548,16 +525,6 @@ export function ProfileProjectsPage({
                             }}
                           />
                         </label>
-                        <button
-                          type="button"
-                          disabled={persona.busy}
-                          onClick={() => void persona.updateProjectCover(project.id, null)}
-                          aria-label="移除项目封面"
-                          title="移除项目封面"
-                          className="w-7 h-7 rounded-full bg-forest/80 hover:bg-rose text-white inline-flex items-center justify-center border border-white/20"
-                        >
-                          <IconTrash size={12} />
-                        </button>
                       </div>
                     </div>
                   )}

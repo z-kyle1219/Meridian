@@ -63,7 +63,7 @@ export function ImageLightbox({
             type="button"
             onClick={onClose}
             aria-label="关闭大图预览"
-            className="w-8 h-8 rounded-full bg-forest/80 hover:bg-forest text-white inline-flex items-center justify-center border border-white/20"
+            className="w-8 h-8 rounded-full bg-forest hover:bg-forest-hover text-white inline-flex items-center justify-center border border-forest-border shadow-sm"
           >
             <IconClose size={16} />
           </button>
@@ -75,7 +75,7 @@ export function ImageLightbox({
               type="button"
               aria-label="上一张"
               onClick={() => setIndex(curr => (curr - 1 + items.length) % items.length)}
-              className="mr-3 w-9 h-9 rounded-full bg-forest/80 hover:bg-forest text-white inline-flex items-center justify-center border border-white/20 shrink-0"
+              className="mr-3 w-9 h-9 rounded-full bg-forest hover:bg-forest-hover text-white inline-flex items-center justify-center border border-forest-border shadow-sm shrink-0"
             >
               <IconChevronLeft size={18} />
             </button>
@@ -93,7 +93,7 @@ export function ImageLightbox({
               type="button"
               aria-label="下一张"
               onClick={() => setIndex(curr => (curr + 1) % items.length)}
-              className="ml-3 w-9 h-9 rounded-full bg-forest/80 hover:bg-forest text-white inline-flex items-center justify-center border border-white/20 shrink-0"
+              className="ml-3 w-9 h-9 rounded-full bg-forest hover:bg-forest-hover text-white inline-flex items-center justify-center border border-forest-border shadow-sm shrink-0"
             >
               <IconChevronRight size={18} />
             </button>

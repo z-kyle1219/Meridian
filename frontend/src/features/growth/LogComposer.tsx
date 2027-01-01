@@ -140,7 +140,7 @@ export function LogComposer({
   return (
     <form
       className={`flex flex-col gap-3 rounded-xl transition-colors ${
-        dragging ? "ring-2 ring-mint bg-mint-soft/30 p-1 -m-1" : ""
+        dragging ? "ring-2 ring-mint bg-mint-soft p-1 -m-1" : ""
       }`}
       onSubmit={e => void handleSubmit(e)}
       onDragOver={e => {
@@ -185,7 +185,7 @@ export function LogComposer({
                 type="button"
                 aria-label={`移除配图 ${idx + 1}`}
                 onClick={() => void handleRemoveImage(img.id)}
-                className="absolute top-1 right-1 w-6 h-6 rounded-full bg-forest/80 hover:bg-forest text-white inline-flex items-center justify-center"
+                className="absolute top-1 right-1 w-6 h-6 rounded-full bg-forest hover:bg-forest-hover text-white shadow-sm inline-flex items-center justify-center"
               >
                 <IconClose size={12} />
               </button>

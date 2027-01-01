@@ -573,7 +573,7 @@ export function GrowthTimeline({
                                       : null
                                   );
                                 }}
-                                className="absolute top-1 right-1 w-6 h-6 rounded-full bg-forest/80 hover:bg-forest text-white inline-flex items-center justify-center"
+                                className="absolute top-1 right-1 w-6 h-6 rounded-full bg-forest hover:bg-forest-hover text-white shadow-sm inline-flex items-center justify-center"
                               >
                                 <IconClose size={12} />
                               </button>
