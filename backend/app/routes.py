@@ -9,9 +9,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .core import auth, redis_bus
+from .core import auth, redis_bus, storage
 from .modules.resume import jd_schemas as jd_dto, jd_service
-from .modules.persona import repos, scanner, service
+from .modules.persona import media as media_service, repos, scanner, service
 from .modules.resume import schemas as resume_dto, service as resume_service
 from .modules.interview import schemas as interview_dto, service as interview_service
 from .modules.persona.schemas import (
@@ -25,11 +25,14 @@ from .modules.persona.schemas import (
     IntakePatch,
     LogCreate,
     LogUpdate,
+    MediaAsset,
     Memory,
     MemoryChangeRequest,
     PrepLog,
     Profile,
+    Project,
     ProjectCreate,
+    ProjectPatch,
     Queue,
     RawTextIntake,
     RepoAccepted,
@@ -535,3 +538,76 @@ async def get_persona_portrait(db: DB, user: User) -> GrowthPortrait:
 
 
 router.include_router(log_router)
+
+
+class MediaRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(422, "请检查图片上传参数、用途类型或资源编号") from exc
+
+        return route
+
+
+class PersonaProjectRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(422, "请检查项目名称、描述、封面图片或字段长度") from exc
+
+        return route
+
+
+media_router = APIRouter(route_class=MediaRoute)
+project_router = APIRouter(route_class=PersonaProjectRoute)
+
+
+@media_router.post("/media/images", status_code=201)
+async def upload_media_image(request: Request, db: DB, user: User) -> MediaAsset:
+    content_type = (request.headers.get("content-type") or "").lower()
+    if not content_type.startswith("multipart/form-data"):
+        raise HTTPException(422, "请使用 multipart/form-data 上传图片文件")
+    async with request.form(max_files=1, max_fields=4) as form:
+        upload = form.get("file")
+        if not hasattr(upload, "read"):
+            raise HTTPException(422, "请选择要上传的图片文件")
+        raw_purpose = form.get("purpose")
+        purpose = str(raw_purpose) if raw_purpose is not None else "LOG_ATTACHMENT"
+        data = await upload.read(storage.MAX_IMAGE_BYTES + 1)
+    return await media_service.upload_image(db, user, data, purpose=purpose)
+
+
+@media_router.get("/media/{id}")
+async def read_media_image(id: UUID, db: DB, user: User) -> Response:
+    raw, mime_type = await media_service.read_image(db, user, id)
+    return Response(
+        raw,
+        media_type=mime_type,
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@media_router.delete("/media/{id}", status_code=204)
+async def delete_media_image(id: UUID, db: DB, user: User) -> Response:
+    await media_service.delete_image(db, user, id)
+    return Response(status_code=204)
+
+
+@project_router.patch("/persona/projects/{id}")
+async def patch_persona_project(id: UUID, db: DB, user: User, data: ProjectPatch) -> Project:
+    return await service.update_project(db, user, id, data)
+
+
+router.include_router(media_router)
+router.include_router(project_router)

@@ -11,7 +11,8 @@ async def initialize(db, user):
 
 async def profile(db, user, lock=False):
     query = """
-        SELECT school,major,grade,city,github_url,bio,target_directions,campus_experiences,
+        SELECT school,major,grade,city,github_url,bio,avatar_media_id,cover_media_id,
+               target_directions,campus_experiences,
                revision,persona_snapshot,
                (SELECT count(*) FROM profile_changes
                 WHERE user_id=:uid AND confirmation_status='PENDING_USER') +
@@ -32,7 +33,7 @@ async def list_projects(db, user):
     rows = (
         await db.execute(
             text("""
-                SELECT id, name, role, description, tech_stack, actions, metrics, created_at
+                SELECT id, name, role, description, tech_stack, actions, metrics, cover_media_id, created_at
                 FROM projects
                 WHERE user_id=:uid
                 ORDER BY created_at ASC, id ASC
@@ -41,6 +42,18 @@ async def list_projects(db, user):
         )
     ).mappings().all()
     return [dict(row) for row in rows]
+
+
+async def get_project(db, user, project_id, lock=False):
+    query = """
+        SELECT id, name, role, description, tech_stack, actions, metrics, cover_media_id, created_at
+        FROM projects
+        WHERE user_id=:uid AND id=:id
+    """
+    if lock:
+        query += " FOR UPDATE"
+    row = (await db.execute(text(query), {"uid": user.user_id, "id": project_id})).mappings().first()
+    return dict(row) if row else None
 
 
 async def pending(db, user, ids=None):
@@ -219,11 +232,11 @@ async def create_project(db, user, payload, source_change_id):
     return await db.scalar(
         text("""
             INSERT INTO projects(
-                user_id, name, role, description, tech_stack, actions, metrics, source_change_id
+                user_id, name, role, description, tech_stack, actions, metrics, cover_media_id, source_change_id
             )
             VALUES (
                 :uid, :name, :role, :description, :tech_stack,
-                CAST(:actions AS jsonb), CAST(:metrics AS jsonb), :source_change_id
+                CAST(:actions AS jsonb), CAST(:metrics AS jsonb), :cover_media_id, :source_change_id
             )
             RETURNING id
         """),
@@ -235,9 +248,36 @@ async def create_project(db, user, payload, source_change_id):
             tech_stack=payload.get("tech_stack", []),
             actions=json.dumps(payload.get("actions", [])),
             metrics=json.dumps(payload.get("metrics", {})),
+            cover_media_id=payload.get("cover_media_id"),
             source_change_id=source_change_id,
         ),
     )
+
+
+async def update_project(db, user, project_id, updates: dict):
+    sets: list[str] = []
+    params: dict = {"uid": user.user_id, "id": project_id}
+    for col in ("name", "role", "description", "tech_stack", "cover_media_id"):
+        if col in updates:
+            sets.append(f"{col}=:{col}")
+            params[col] = updates[col]
+    for json_col in ("actions", "metrics"):
+        if json_col in updates:
+            sets.append(f"{json_col}=CAST(:{json_col} AS jsonb)")
+            params[json_col] = json.dumps(updates[json_col])
+    sets.append("updated_at=now()")
+    row = (
+        await db.execute(
+            text(f"""
+                UPDATE projects
+                SET {", ".join(sets)}
+                WHERE user_id=:uid AND id=:id
+                RETURNING id, name, role, description, tech_stack, actions, metrics, cover_media_id, created_at
+            """),
+            params,
+        )
+    ).mappings().first()
+    return dict(row) if row else None
 
 
 async def save_formal_state(
@@ -265,6 +305,8 @@ async def save_formal_state(
                 city=:city,
                 github_url=:github_url,
                 bio=:bio,
+                avatar_media_id=:avatar_media_id,
+                cover_media_id=:cover_media_id,
                 target_directions=:target_directions,
                 campus_experiences=CAST(:experiences AS jsonb),
                 persona_snapshot=CAST(:snapshot AS jsonb),

@@ -2,7 +2,7 @@ import io
 import re
 from datetime import date, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -14,7 +14,7 @@ from ...core.llm_gateway import (
     extract_profile_images,
     sanitize_extraction,
 )
-from . import memories as memory_repo, repos, repository as repo, scanner, spots as spot_repo
+from . import media as media_repo, memories as memory_repo, repos, repository as repo, scanner, spots as spot_repo
 from .schemas import (
     ActivityDay,
     ActivitySummary,
@@ -40,8 +40,10 @@ from .schemas import (
     Patch,
     PrepLog,
     Profile,
+    Project,
     ProjectCreate,
     ProjectFields,
+    ProjectPatch,
     Queue,
     ResumePreview,
     SelfReportedPortrait,
@@ -81,7 +83,10 @@ def _parse_extracted_bundle(raw: Any) -> tuple[dict[str, Any], list[dict[str, An
     for item in normalized["projects"]:
         try:
             validated_proj = ProjectFields.model_validate(item)
-            project_payloads.append(validated_proj.model_dump(mode="json"))
+            proj_dict = validated_proj.model_dump(mode="json")
+            if proj_dict.get("cover_media_id") is None:
+                proj_dict.pop("cover_media_id", None)
+            project_payloads.append(proj_dict)
         except ValidationError:
             continue
 
@@ -307,8 +312,71 @@ async def resume_preview(
     )
 
 
+def _hydrate_project_row(row: dict[str, Any]) -> dict[str, Any]:
+    item = dict(row)
+    item["cover_url"] = media_repo.media_url(item.get("cover_media_id"))
+    return item
+
+
+async def _rebuild_and_save_formal_state(db, user, merged_fields: dict[str, Any]) -> None:
+    all_projects = await repo.list_projects(db, user)
+    projects_snapshot = [
+        {
+            **p,
+            "id": str(p["id"]),
+            "cover_media_id": str(p["cover_media_id"]) if p.get("cover_media_id") else None,
+            "created_at": p["created_at"].isoformat() if p.get("created_at") else None,
+        }
+        for p in all_projects
+    ]
+    confirmed_repos = await repos.confirmed(db, user)
+    repos_snapshot = [
+        {
+            "repo_id": str(r["id"]),
+            "project_id": str(r["project_id"]),
+            "source_type": r["source_type"],
+            "repo_url": r["repo_url"],
+            "summary": scanner.build_scan_summary(
+                r["ast_skeleton"] or [],
+                None,
+                r["code_red_flags"] or [],
+            ),
+        }
+        for r in confirmed_repos
+    ]
+    confirmed_spots = await spot_repo.confirmed(db, user, active_only=False)
+    spots_snapshot = [
+        {
+            "id": str(s["id"]),
+            "skill_tag": s["skill_tag"],
+            "category": s["category"],
+            "status": s["status"],
+            "severity": s["severity"],
+            "expected_standard": s["expected_standard"],
+            "action_item": s["action_item"],
+        }
+        for s in confirmed_spots
+    ]
+    confirmed_memories = await memory_repo.confirmed(db, user)
+    memories_snapshot = [
+        {
+            "id": str(m.id),
+            "memory_type": m.memory_type,
+            "content": m.content,
+            "skill_tags": m.skill_tags,
+            "temporal_mode": m.temporal_mode,
+        }
+        for m in confirmed_memories[:30]
+    ]
+    await repo.save_formal_state(
+        db, user, merged_fields, projects_snapshot, repos_snapshot, spots_snapshot, memories_snapshot
+    )
+
+
 async def project_candidate(db, user, project: ProjectFields | ProjectCreate):
     profile = await get_profile(db, user, lock=True)
+    if project.cover_media_id is not None:
+        await media_repo.assert_owned_media_ids(db, user, [project.cover_media_id])
     source = uuid4()
     auto_confirm = bool(getattr(project, "auto_confirm", False))
     payload = project.model_dump(mode="json", exclude={"auto_confirm"})
@@ -334,6 +402,43 @@ async def project_candidate(db, user, project: ProjectFields | ProjectCreate):
     return source, candidate
 
 
+async def update_project(db, user, project_id: UUID, data: ProjectPatch) -> Project:
+    profile = await get_profile(db, user, lock=True)
+    existing = await repo.get_project(db, user, project_id, lock=True)
+    if not existing:
+        raise HTTPException(404, "项目不存在")
+
+    if "cover_media_id" in data.model_fields_set and data.cover_media_id is not None:
+        await media_repo.assert_owned_media_ids(db, user, [data.cover_media_id])
+
+    updates = data.model_dump(mode="json", exclude_unset=True)
+    old_cover_id = existing.get("cover_media_id")
+    updated_row = await repo.update_project(db, user, project_id, updates)
+    if not updated_row:
+        raise HTTPException(404, "项目不存在")
+
+    audit_id = await repo.insert_candidate(
+        db,
+        user,
+        kind="PROJECT",
+        source_type="MANUAL_PROJECT",
+        source_id=uuid4(),
+        item_key=f"project_edit:{project_id}",
+        revision=profile.revision,
+        payload=updates,
+        target_id=project_id,
+    )
+    await repo.resolve(db, user, audit_id, "CONFIRMED", updates, target_id=project_id)
+
+    merged_fields = profile.model_dump(mode="json", include=set(Fields.model_fields))
+    await _rebuild_and_save_formal_state(db, user, merged_fields)
+
+    if "cover_media_id" in data.model_fields_set and old_cover_id and old_cover_id != data.cover_media_id:
+        await media_repo.cleanup_orphaned_media(db, user, [old_cover_id])
+
+    return Project.model_validate(_hydrate_project_row(updated_row))
+
+
 async def initialize(db, user):
     await repo.initialize(db, user)
 
@@ -342,14 +447,26 @@ async def get_profile(db, user, lock=False) -> Profile:
     row = await repo.profile(db, user, lock)
     if not row:
         raise HTTPException(401, "请重新登录")
-    projects = await repo.list_projects(db, user)
+    projects = [_hydrate_project_row(p) for p in await repo.list_projects(db, user)]
     data = dict(row)
+    data["avatar_url"] = media_repo.media_url(data.get("avatar_media_id"))
+    data["cover_url"] = media_repo.media_url(data.get("cover_media_id"))
     data["projects"] = projects
     return Profile.model_validate(data)
 
 
 async def intake(db, user, data: Patch | IntakePatch) -> Intake:
     profile = await get_profile(db, user, lock=True)
+    media_to_check = [
+        mid
+        for mid in (
+            data.avatar_media_id if "avatar_media_id" in data.model_fields_set else None,
+            data.cover_media_id if "cover_media_id" in data.model_fields_set else None,
+        )
+        if mid is not None
+    ]
+    if media_to_check:
+        await media_repo.assert_owned_media_ids(db, user, media_to_check)
     source = uuid4()
     auto_confirm = bool(getattr(data, "auto_confirm", False))
     payload = data.model_dump(mode="json", exclude_unset=True, exclude={"auto_confirm"})
@@ -453,7 +570,8 @@ async def create_log(db, user, data: LogCreate) -> PrepLog:
         from ..resume import jd_service
 
         await jd_service.get_jd(db, user, data.related_jd_id)
-    return await memory_repo.create_log(db, user, data)
+    image_ids = await media_repo.assert_owned_media_ids(db, user, data.image_media_ids)
+    return await memory_repo.create_log(db, user, data, image_ids=image_ids)
 
 
 async def list_logs(db, user) -> list[PrepLog]:
@@ -469,11 +587,19 @@ async def update_log(db, user, log_id, data: LogUpdate) -> PrepLog:
         from ..resume import jd_service
 
         await jd_service.get_jd(db, user, data.related_jd_id)
-    return await memory_repo.update_log(db, user, log_id, data)
+    image_ids = None
+    if "image_media_ids" in data.model_fields_set:
+        image_ids = await media_repo.assert_owned_media_ids(db, user, data.image_media_ids or [])
+    updated, removed_ids = await memory_repo.update_log(db, user, log_id, data, image_ids=image_ids)
+    if removed_ids:
+        await media_repo.cleanup_orphaned_media(db, user, removed_ids)
+    return updated
 
 
 async def delete_log(db, user, log_id) -> None:
-    await memory_repo.delete_log(db, user, log_id)
+    deleted_image_ids = await memory_repo.delete_log(db, user, log_id)
+    if deleted_image_ids:
+        await media_repo.cleanup_orphaned_media(db, user, deleted_image_ids)
 
 
 async def list_memories(db, user, query: str | None = None, limit: int = 20) -> list[Memory]:
@@ -798,6 +924,10 @@ async def decide(db, user, batch: Batch) -> Profile:
                 validated_proj = ProjectFields.model_validate(payload).model_dump(mode="json")
             except ValidationError:
                 raise HTTPException(422, "项目字段格式无效，请检查项目名称和字段长度") from None
+            if validated_proj.get("cover_media_id") is not None:
+                await media_repo.assert_owned_media_ids(
+                    db, user, [UUID(str(validated_proj["cover_media_id"]))]
+                )
             project_id = await repo.create_project(db, user, validated_proj, row_id)
             await repo.resolve(db, user, row_id, "CONFIRMED", validated_proj, target_id=project_id)
             confirmed_any = True
@@ -813,63 +943,41 @@ async def decide(db, user, batch: Batch) -> Profile:
         if profile_changes.keys() & validated_patch.keys():
             raise HTTPException(409, "同一字段有多个候选，请分开处理")
 
+        patch_media_ids = [
+            UUID(str(validated_patch[key]))
+            for key in ("avatar_media_id", "cover_media_id")
+            if validated_patch.get(key) is not None
+        ]
+        if patch_media_ids:
+            await media_repo.assert_owned_media_ids(db, user, patch_media_ids)
+
         profile_changes.update(validated_patch)
         await repo.resolve(db, user, row_id, "CONFIRMED", validated_patch)
         confirmed_any = True
 
     if confirmed_any:
+        old_media_candidates: list[UUID | None] = []
+        if "avatar_media_id" in profile_changes and profile.avatar_media_id:
+            new_avatar = (
+                UUID(str(profile_changes["avatar_media_id"]))
+                if profile_changes["avatar_media_id"] is not None
+                else None
+            )
+            if new_avatar != profile.avatar_media_id:
+                old_media_candidates.append(profile.avatar_media_id)
+        if "cover_media_id" in profile_changes and profile.cover_media_id:
+            new_cover = (
+                UUID(str(profile_changes["cover_media_id"]))
+                if profile_changes["cover_media_id"] is not None
+                else None
+            )
+            if new_cover != profile.cover_media_id:
+                old_media_candidates.append(profile.cover_media_id)
+
         merged_fields = profile.model_dump(mode="json", include=set(Fields.model_fields)) | profile_changes
-        all_projects = await repo.list_projects(db, user)
-        projects_snapshot = [
-            {
-                **p,
-                "id": str(p["id"]),
-                "created_at": p["created_at"].isoformat() if p.get("created_at") else None,
-            }
-            for p in all_projects
-        ]
-        confirmed_repos = await repos.confirmed(db, user)
-        repos_snapshot = [
-            {
-                "repo_id": str(r["id"]),
-                "project_id": str(r["project_id"]),
-                "source_type": r["source_type"],
-                "repo_url": r["repo_url"],
-                "summary": scanner.build_scan_summary(
-                    r["ast_skeleton"] or [],
-                    None,
-                    r["code_red_flags"] or [],
-                ),
-            }
-            for r in confirmed_repos
-        ]
-        confirmed_spots = await spot_repo.confirmed(db, user, active_only=False)
-        spots_snapshot = [
-            {
-                "id": str(s["id"]),
-                "skill_tag": s["skill_tag"],
-                "category": s["category"],
-                "status": s["status"],
-                "severity": s["severity"],
-                "expected_standard": s["expected_standard"],
-                "action_item": s["action_item"],
-            }
-            for s in confirmed_spots
-        ]
-        confirmed_memories = await memory_repo.confirmed(db, user)
-        memories_snapshot = [
-            {
-                "id": str(m.id),
-                "memory_type": m.memory_type,
-                "content": m.content,
-                "skill_tags": m.skill_tags,
-                "temporal_mode": m.temporal_mode,
-            }
-            for m in confirmed_memories[:30]
-        ]
-        await repo.save_formal_state(
-            db, user, merged_fields, projects_snapshot, repos_snapshot, spots_snapshot, memories_snapshot
-        )
+        await _rebuild_and_save_formal_state(db, user, merged_fields)
+        if old_media_candidates:
+            await media_repo.cleanup_orphaned_media(db, user, old_media_candidates)
 
     return await get_profile(db, user)
 

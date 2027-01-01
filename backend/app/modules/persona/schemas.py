@@ -14,6 +14,23 @@ class DTO(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
 
 
+MediaPurpose = Literal["LOG_ATTACHMENT", "PROFILE_AVATAR", "PROFILE_COVER", "PROJECT_COVER"]
+
+
+class MediaAsset(DTO):
+    id: UUID
+    purpose: MediaPurpose
+    mime_type: str
+    byte_size: int
+    width: int | None = None
+    height: int | None = None
+    url: str
+    created_at: datetime
+
+
+_NULLABLE_PROFILE_FIELDS = frozenset({"avatar_media_id", "cover_media_id"})
+
+
 class Fields(DTO):
     school: str | None = Field(None, min_length=1, max_length=64)
     major: str | None = Field(None, min_length=1, max_length=64)
@@ -21,6 +38,8 @@ class Fields(DTO):
     city: str | None = Field(None, min_length=1, max_length=32)
     github_url: HttpUrl | None = None
     bio: str | None = Field(None, min_length=1, max_length=240)
+    avatar_media_id: UUID | None = None
+    cover_media_id: UUID | None = None
     target_directions: list[Entry] = Field(default_factory=list, max_length=12)
     campus_experiences: list[Entry] = Field(default_factory=list, max_length=30)
 
@@ -28,7 +47,11 @@ class Fields(DTO):
 class Patch(Fields):
     @model_validator(mode="after")
     def nonempty(self):
-        if not self.model_fields_set or any(getattr(self, k) is None for k in self.model_fields_set):
+        if not self.model_fields_set or any(
+            getattr(self, k) is None
+            for k in self.model_fields_set
+            if k not in _NULLABLE_PROFILE_FIELDS
+        ):
             raise ValueError("请填写至少一项")
         return self
 
@@ -39,7 +62,11 @@ class IntakePatch(Fields):
     @model_validator(mode="after")
     def nonempty(self):
         field_keys = self.model_fields_set - {"auto_confirm"}
-        if not field_keys or any(getattr(self, k) is None for k in field_keys):
+        if not field_keys or any(
+            getattr(self, k) is None
+            for k in field_keys
+            if k not in _NULLABLE_PROFILE_FIELDS
+        ):
             raise ValueError("请填写至少一项")
         return self
 
@@ -56,6 +83,7 @@ class ProjectFields(DTO):
     tech_stack: list[Entry] = Field(default_factory=list, max_length=30)
     actions: list[Entry] = Field(default_factory=list, max_length=30)
     metrics: dict[MetricKey, MetricVal] = Field(default_factory=dict, max_length=30)
+    cover_media_id: UUID | None = None
 
     @field_validator("role", mode="before")
     @classmethod
@@ -76,6 +104,7 @@ class ProjectPatch(DTO):
     tech_stack: list[Entry] | None = Field(None, max_length=30)
     actions: list[Entry] | None = Field(None, max_length=30)
     metrics: dict[MetricKey, MetricVal] | None = Field(None, max_length=30)
+    cover_media_id: UUID | None = None
 
     @field_validator("role", mode="before")
     @classmethod
@@ -112,10 +141,14 @@ class Project(DTO):
     tech_stack: list[str]
     actions: list[str]
     metrics: dict[str, str]
+    cover_media_id: UUID | None = None
+    cover_url: str | None = None
     created_at: datetime | None = None
 
 
 class Profile(Fields):
+    avatar_url: str | None = None
+    cover_url: str | None = None
     projects: list[Project] = Field(default_factory=list)
     revision: int
     persona_snapshot: dict
@@ -236,6 +269,7 @@ class LogCreate(DTO):
     related_jd_id: UUID | None = None
     happened_at: datetime | None = None
     is_pinned: bool = False
+    image_media_ids: list[UUID] = Field(default_factory=list, max_length=9)
 
 
 class LogUpdate(DTO):
@@ -245,6 +279,7 @@ class LogUpdate(DTO):
     related_jd_id: UUID | None = None
     happened_at: datetime | None = None
     is_pinned: bool | None = None
+    image_media_ids: list[UUID] | None = Field(None, max_length=9)
 
     @field_validator("mood_tag", mode="before")
     @classmethod
@@ -257,7 +292,7 @@ class LogUpdate(DTO):
     def nonempty(self):
         if not self.model_fields_set:
             raise ValueError("请填写至少一项需要修改的字段")
-        for key in ("raw_content", "happened_at", "is_pinned"):
+        for key in ("raw_content", "happened_at", "is_pinned", "image_media_ids"):
             if key in self.model_fields_set and getattr(self, key) is None:
                 raise ValueError("必填字段不能为空")
         return self
@@ -270,6 +305,7 @@ class PrepLog(DTO):
     mood_tag: str | None = None
     is_pinned: bool = False
     related_jd_id: UUID | None = None
+    images: list[MediaAsset] = Field(default_factory=list)
     extraction_status: Literal["PENDING", "PROCESSING", "DONE", "FAILED"]
     happened_at: datetime
     created_at: datetime

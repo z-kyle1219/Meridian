@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from ...core import llm_gateway
 from ...core.auth import Actor
+from . import media as media_repo
 from .schemas import Evidence, LogCreate, LogUpdate, Memory, MemoryFields, PrepLog
 
 logger = logging.getLogger(__name__)
@@ -64,14 +65,34 @@ def _row_to_memory(row: dict[str, Any]) -> Memory:
     )
 
 
-async def create_log(db, user: Actor, data: LogCreate) -> PrepLog:
+async def _hydrate_logs(db, user: Actor, rows: list[dict[str, Any]]) -> list[PrepLog]:
+    all_ids: list[UUID] = []
+    for r in rows:
+        all_ids.extend(r.get("image_media_ids") or [])
+    media_map = await media_repo.get_media_map(db, user, all_ids)
+    result: list[PrepLog] = []
+    for r in rows:
+        item = dict(r)
+        img_ids = list(item.pop("image_media_ids", None) or [])
+        item["images"] = [media_map[mid] for mid in img_ids if mid in media_map]
+        result.append(PrepLog.model_validate(item))
+    return result
+
+
+async def create_log(db, user: Actor, data: LogCreate, image_ids: list[UUID] | None = None) -> PrepLog:
     row = (
         await db.execute(
             text("""
-                INSERT INTO prep_logs(user_id, log_type, raw_content, mood_tag, is_pinned, related_jd_id, happened_at)
-                VALUES (:uid, :log_type, :raw_content, :mood_tag, :is_pinned, :jd_id, COALESCE(:happened_at, now()))
-                RETURNING id, log_type, raw_content, mood_tag, is_pinned, related_jd_id,
-                          extraction_status, happened_at, created_at
+                INSERT INTO prep_logs(
+                    user_id, log_type, raw_content, mood_tag, is_pinned,
+                    image_media_ids, related_jd_id, happened_at
+                )
+                VALUES (
+                    :uid, :log_type, :raw_content, :mood_tag, :is_pinned,
+                    CAST(:image_media_ids AS uuid[]), :jd_id, COALESCE(:happened_at, now())
+                )
+                RETURNING id, log_type, raw_content, mood_tag, is_pinned, image_media_ids,
+                          related_jd_id, extraction_status, happened_at, created_at
             """),
             {
                 "uid": user.user_id,
@@ -79,20 +100,21 @@ async def create_log(db, user: Actor, data: LogCreate) -> PrepLog:
                 "raw_content": data.raw_content,
                 "mood_tag": data.mood_tag,
                 "is_pinned": data.is_pinned,
+                "image_media_ids": image_ids if image_ids is not None else [],
                 "jd_id": data.related_jd_id,
                 "happened_at": data.happened_at,
             },
         )
     ).mappings().one()
-    return PrepLog.model_validate(dict(row))
+    return (await _hydrate_logs(db, user, [dict(row)]))[0]
 
 
 async def list_logs(db, user: Actor, limit: int = 50) -> list[PrepLog]:
     rows = (
         await db.execute(
             text("""
-                SELECT id, log_type, raw_content, mood_tag, is_pinned, related_jd_id,
-                       extraction_status, happened_at, created_at
+                SELECT id, log_type, raw_content, mood_tag, is_pinned, image_media_ids,
+                       related_jd_id, extraction_status, happened_at, created_at
                 FROM prep_logs
                 WHERE user_id=:uid
                 ORDER BY happened_at DESC, created_at DESC
@@ -101,15 +123,15 @@ async def list_logs(db, user: Actor, limit: int = 50) -> list[PrepLog]:
             {"uid": user.user_id, "limit": limit},
         )
     ).mappings().all()
-    return [PrepLog.model_validate(dict(r)) for r in rows]
+    return await _hydrate_logs(db, user, [dict(r) for r in rows])
 
 
 async def get_log(db, user: Actor, log_id: UUID) -> PrepLog:
     row = (
         await db.execute(
             text("""
-                SELECT id, log_type, raw_content, mood_tag, is_pinned, related_jd_id,
-                       extraction_status, happened_at, created_at
+                SELECT id, log_type, raw_content, mood_tag, is_pinned, image_media_ids,
+                       related_jd_id, extraction_status, happened_at, created_at
                 FROM prep_logs
                 WHERE user_id=:uid AND id=:id
             """),
@@ -118,10 +140,24 @@ async def get_log(db, user: Actor, log_id: UUID) -> PrepLog:
     ).mappings().first()
     if not row:
         raise HTTPException(404, "成长记录不存在")
-    return PrepLog.model_validate(dict(row))
+    return (await _hydrate_logs(db, user, [dict(row)]))[0]
 
 
-async def update_log(db, user: Actor, log_id: UUID, data: LogUpdate) -> PrepLog:
+async def update_log(
+    db, user: Actor, log_id: UUID, data: LogUpdate, image_ids: list[UUID] | None = None
+) -> tuple[PrepLog, list[UUID]]:
+    existing_images = await db.scalar(
+        text("""
+            SELECT image_media_ids
+            FROM prep_logs
+            WHERE user_id=:uid AND id=:id
+            FOR UPDATE
+        """),
+        {"uid": user.user_id, "id": log_id},
+    )
+    if existing_images is None:
+        raise HTTPException(404, "成长记录不存在")
+
     allowed = ("raw_content", "log_type", "mood_tag", "related_jd_id", "happened_at", "is_pinned")
     sets: list[str] = []
     params: dict[str, Any] = {"uid": user.user_id, "id": log_id}
@@ -129,24 +165,32 @@ async def update_log(db, user: Actor, log_id: UUID, data: LogUpdate) -> PrepLog:
         if col in data.model_fields_set:
             sets.append(f"{col}=:{col}")
             params[col] = getattr(data, col)
+    removed_ids: list[UUID] = []
+    if "image_media_ids" in data.model_fields_set:
+        new_ids = image_ids if image_ids is not None else []
+        sets.append("image_media_ids=CAST(:image_media_ids AS uuid[])")
+        params["image_media_ids"] = new_ids
+        new_set = set(new_ids)
+        removed_ids = [mid for mid in (existing_images or []) if mid not in new_set]
     row = (
         await db.execute(
             text(f"""
                 UPDATE prep_logs
                 SET {", ".join(sets)}
                 WHERE user_id=:uid AND id=:id
-                RETURNING id, log_type, raw_content, mood_tag, is_pinned, related_jd_id,
-                          extraction_status, happened_at, created_at
+                RETURNING id, log_type, raw_content, mood_tag, is_pinned, image_media_ids,
+                          related_jd_id, extraction_status, happened_at, created_at
             """),
             params,
         )
     ).mappings().first()
     if not row:
         raise HTTPException(404, "成长记录不存在")
-    return PrepLog.model_validate(dict(row))
+    hydrated = (await _hydrate_logs(db, user, [dict(row)]))[0]
+    return hydrated, removed_ids
 
 
-async def delete_log(db, user: Actor, log_id: UUID) -> None:
+async def delete_log(db, user: Actor, log_id: UUID) -> list[UUID]:
     await db.execute(
         text("""
             DELETE FROM prep_memories
@@ -157,16 +201,19 @@ async def delete_log(db, user: Actor, log_id: UUID) -> None:
         """),
         {"uid": user.user_id, "id": log_id},
     )
-    deleted = await db.scalar(
-        text("""
-            DELETE FROM prep_logs
-            WHERE user_id=:uid AND id=:id
-            RETURNING id
-        """),
-        {"uid": user.user_id, "id": log_id},
-    )
+    deleted = (
+        await db.execute(
+            text("""
+                DELETE FROM prep_logs
+                WHERE user_id=:uid AND id=:id
+                RETURNING id, image_media_ids
+            """),
+            {"uid": user.user_id, "id": log_id},
+        )
+    ).mappings().first()
     if deleted is None:
         raise HTTPException(404, "成长记录不存在")
+    return list(deleted["image_media_ids"] or [])
 
 
 async def pending_logs(db) -> list[tuple[Actor, UUID]]:
