@@ -1,13 +1,18 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { deleteMediaImage, MAX_LOG_IMAGES, uploadMediaImage } from "../../api/media";
+import { AuthImage } from "../../components/ui/AuthImage";
 import {
   IconCheck,
+  IconClose,
   IconEdit,
   IconForum,
+  IconImage,
   IconPin,
   IconSparkles,
   IconTrash,
   IconUser,
 } from "../../components/ui/Icons";
+import { ImageLightbox, type LightboxItem } from "../../components/ui/ImageLightbox";
 import type { InterviewSummary } from "../../types/interview";
 import {
   logTypeLabels,
@@ -15,6 +20,7 @@ import {
   moodTagLabels,
   type Candidate,
   type LogType,
+  type MediaAsset,
   type MemoryEvolution,
   type MoodTag,
   type PrepLog,
@@ -54,6 +60,7 @@ function monthKey(iso: string): string {
 }
 
 export function GrowthTimeline({
+  token,
   logs,
   projects,
   interviews,
@@ -66,6 +73,7 @@ export function GrowthTimeline({
   onRemoveLog,
   onDecideMemory,
 }: {
+  token: string;
   logs: PrepLog[];
   projects: Project[];
   interviews: InterviewSummary[];
@@ -82,6 +90,7 @@ export function GrowthTimeline({
       moodTag?: string | null;
       happenedAt?: string;
       isPinned?: boolean;
+      imageMediaIds?: string[];
     }
   ) => Promise<boolean>;
   onRemoveLog: (logId: string) => Promise<boolean>;
@@ -90,12 +99,18 @@ export function GrowthTimeline({
   const [filterKind, setFilterKind] = useState<FilterKind>("ALL");
   const [selectedMonth, setSelectedMonth] = useState("");
   const [selectedTag, setSelectedTag] = useState("");
+  const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; index: number } | null>(null);
+  const [editUploading, setEditUploading] = useState(false);
+  const [editUploadError, setEditUploadError] = useState("");
+  const editFileRef = useRef<HTMLInputElement>(null);
   const [editingLog, setEditingLog] = useState<{
     id: string;
     rawContent: string;
     logType: LogType | "";
     moodTag: string;
     happenedDate: string;
+    images: MediaAsset[];
+    addedImageIds: string[];
   } | null>(null);
 
   const pendingMemoryByLogId = useMemo(() => {
@@ -205,18 +220,67 @@ export function GrowthTimeline({
     });
   }, [allEntries, filterKind, selectedMonth, selectedTag]);
 
+  function cancelEditLog() {
+    if (editingLog?.addedImageIds.length) {
+      for (const id of editingLog.addedImageIds) {
+        void deleteMediaImage(token, id).catch(() => {});
+      }
+    }
+    setEditingLog(null);
+  }
+
   function startEditLog(log: PrepLog) {
+    if (editingLog?.addedImageIds.length) {
+      for (const id of editingLog.addedImageIds) {
+        void deleteMediaImage(token, id).catch(() => {});
+      }
+    }
     const dt = new Date(log.happened_at);
     const yyyy = dt.getFullYear();
     const mm = String(dt.getMonth() + 1).padStart(2, "0");
     const dd = String(dt.getDate()).padStart(2, "0");
+    setEditUploadError("");
     setEditingLog({
       id: log.id,
       rawContent: log.raw_content,
       logType: log.log_type ?? "",
       moodTag: log.mood_tag ?? "",
       happenedDate: `${yyyy}-${mm}-${dd}`,
+      images: log.images ?? [],
+      addedImageIds: [],
     });
+  }
+
+  async function handleEditAddImages(fileList: FileList) {
+    if (!editingLog) return;
+    const incoming = Array.from(fileList).filter(f => f.type.startsWith("image/"));
+    if (!incoming.length) return;
+    const remaining = MAX_LOG_IMAGES - editingLog.images.length;
+    if (remaining <= 0) {
+      setEditUploadError(`单条成长记录最多附带 ${MAX_LOG_IMAGES} 张图片`);
+      return;
+    }
+    setEditUploadError("");
+    setEditUploading(true);
+    try {
+      const uploaded: MediaAsset[] = [];
+      for (const file of incoming.slice(0, remaining)) {
+        uploaded.push(await uploadMediaImage(token, file, "LOG_ATTACHMENT"));
+      }
+      setEditingLog(curr =>
+        curr
+          ? {
+              ...curr,
+              images: [...curr.images, ...uploaded].slice(0, MAX_LOG_IMAGES),
+              addedImageIds: [...curr.addedImageIds, ...uploaded.map(u => u.id)],
+            }
+          : null
+      );
+    } catch (err) {
+      setEditUploadError(err instanceof Error ? err.message : "图片上传失败");
+    } finally {
+      setEditUploading(false);
+    }
   }
 
   async function handleSaveLogEdit(e: FormEvent) {
@@ -227,6 +291,7 @@ export function GrowthTimeline({
       logType: editingLog.logType || null,
       moodTag: editingLog.moodTag || null,
       happenedAt: editingLog.happenedDate ? `${editingLog.happenedDate}T12:00:00` : undefined,
+      imageMediaIds: editingLog.images.map(img => img.id),
     });
     if (ok) setEditingLog(null);
   }
@@ -385,7 +450,7 @@ export function GrowthTimeline({
                       type="button"
                       className="micro-icon-btn"
                       disabled={busy}
-                      onClick={() => (isEditingThis ? setEditingLog(null) : startEditLog(log))}
+                      onClick={() => (isEditingThis ? cancelEditLog() : startEditLog(log))}
                       title="编辑此记录"
                       aria-label="编辑此记录"
                     >
@@ -409,9 +474,51 @@ export function GrowthTimeline({
                 </div>
 
                 {!isEditingThis ? (
-                  <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
-                    {log.raw_content}
-                  </p>
+                  <>
+                    <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
+                      {log.raw_content}
+                    </p>
+                    {log.images && log.images.length > 0 && (
+                      <div
+                        className={
+                          log.images.length === 1
+                            ? "pt-1"
+                            : log.images.length === 2 || log.images.length === 4
+                              ? "grid grid-cols-2 gap-2 pt-1"
+                              : "grid grid-cols-3 gap-2 pt-1"
+                        }
+                      >
+                        {log.images.map((img, idx) => (
+                          <button
+                            key={img.id}
+                            type="button"
+                            onClick={() =>
+                              setLightbox({
+                                items: log.images.map((m, i) => ({
+                                  id: m.id,
+                                  url: m.url,
+                                  alt: `成长记录配图 ${i + 1}`,
+                                })),
+                                index: idx,
+                              })
+                            }
+                            className={`overflow-hidden rounded-xl border border-hairline bg-mist block w-full text-left focus:outline-none focus:ring-2 focus:ring-mint ${
+                              log.images.length === 1 ? "max-h-72" : "aspect-square"
+                            }`}
+                          >
+                            <AuthImage
+                              token={token}
+                              src={img.url}
+                              alt={`成长记录配图 ${idx + 1}`}
+                              className={`w-full object-cover hover:scale-[1.02] transition-transform ${
+                                log.images.length === 1 ? "max-h-72" : "h-full"
+                              }`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 ) : (
                   editingLog && (
                     <form
@@ -431,8 +538,77 @@ export function GrowthTimeline({
                         }
                         className="w-full rounded-xl border border-hairline bg-mist px-3 py-2 text-sm text-ink leading-relaxed focus:outline-none focus:border-forest"
                       />
+                      {editUploadError && (
+                        <div className="text-xs text-rose" role="alert">
+                          {editUploadError}
+                        </div>
+                      )}
+                      {editingLog.images.length > 0 && (
+                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                          {editingLog.images.map((img, idx) => (
+                            <div
+                              key={img.id}
+                              className="relative aspect-square rounded-xl overflow-hidden border border-hairline bg-mist"
+                            >
+                              <AuthImage
+                                token={token}
+                                src={img.url}
+                                alt={`编辑中配图 ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`移除配图 ${idx + 1}`}
+                                onClick={() => {
+                                  if (editingLog.addedImageIds.includes(img.id)) {
+                                    void deleteMediaImage(token, img.id).catch(() => {});
+                                  }
+                                  setEditingLog(curr =>
+                                    curr
+                                      ? {
+                                          ...curr,
+                                          images: curr.images.filter(m => m.id !== img.id),
+                                          addedImageIds: curr.addedImageIds.filter(id => id !== img.id),
+                                        }
+                                      : null
+                                  );
+                                }}
+                                className="absolute top-1 right-1 w-6 h-6 rounded-full bg-forest/80 hover:bg-forest text-white inline-flex items-center justify-center"
+                              >
+                                <IconClose size={12} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            ref={editFileRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            multiple
+                            className="hidden"
+                            onChange={e => {
+                              if (e.target.files?.length) {
+                                void handleEditAddImages(e.target.files);
+                                e.target.value = "";
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={editUploading || editingLog.images.length >= MAX_LOG_IMAGES}
+                            onClick={() => editFileRef.current?.click()}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-mist border border-hairline text-xs text-ink hover:border-forest disabled:opacity-50"
+                          >
+                            <IconImage size={12} className="text-mint-ink" />
+                            <span>
+                              {editUploading
+                                ? "上传中…"
+                                : `配图 ${editingLog.images.length}/${MAX_LOG_IMAGES}`}
+                            </span>
+                          </button>
                           <input
                             type="date"
                             aria-label="修改日期"
@@ -466,11 +642,11 @@ export function GrowthTimeline({
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            onClick={() => setEditingLog(null)}
+                            onClick={cancelEditLog}
                           >
                             取消
                           </button>
-                          <button className="btn btn-mint btn-sm" disabled={busy}>
+                          <button className="btn btn-mint btn-sm" disabled={busy || editUploading}>
                             保存修改
                           </button>
                         </div>
@@ -545,6 +721,25 @@ export function GrowthTimeline({
                   </span>
                 </div>
                 <h3 className="font-display text-sm font-bold text-ink">{p.name}</h3>
+                {p.cover_url && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightbox({
+                        items: [{ id: p.id, url: p.cover_url!, alt: `${p.name} 封面图` }],
+                        index: 0,
+                      })
+                    }
+                    className="overflow-hidden rounded-xl border border-hairline bg-mist aspect-video w-full block"
+                  >
+                    <AuthImage
+                      token={token}
+                      src={p.cover_url}
+                      alt={`${p.name} 封面图`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                )}
                 {p.description && <p className="text-xs text-subink leading-relaxed">{p.description}</p>}
                 {p.tech_stack.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
@@ -652,6 +847,15 @@ export function GrowthTimeline({
             </article>
           );
         })
+      )}
+
+      {lightbox && (
+        <ImageLightbox
+          token={token}
+          items={lightbox.items}
+          initialIndex={lightbox.index}
+          onClose={() => setLightbox(null)}
+        />
       )}
     </div>
   );

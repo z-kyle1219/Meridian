@@ -181,6 +181,7 @@ function AuthenticatedWorkspace({
 
             {room === "growth" && (
               <GrowthMemoryPage
+                token={token}
                 growth={growth}
                 projects={projects}
                 jds={resume.jds}
@@ -193,7 +194,11 @@ function AuthenticatedWorkspace({
               />
             )}
             {room === "persona" && (
-              <ProfileProjectsPage persona={persona} onOpenReview={() => setReviewOpen(true)} />
+              <ProfileProjectsPage
+                token={token}
+                persona={persona}
+                onOpenReview={() => setReviewOpen(true)}
+              />
             )}
             {room === "resume" && (
               <ResumeTargetsPage
@@ -223,6 +228,7 @@ function AuthenticatedWorkspace({
       <QuickCaptureModal
         open={quickCaptureOpen}
         onClose={() => setQuickCaptureOpen(false)}
+        token={token}
         jds={resume.jds}
         busy={growth.busy}
         onSubmit={async input => {

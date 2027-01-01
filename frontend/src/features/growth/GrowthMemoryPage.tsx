@@ -18,6 +18,7 @@ type GrowthController = ReturnType<typeof useGrowth>;
 type SpaceTab = "journal" | "overview";
 
 export function GrowthMemoryPage({
+  token,
   growth,
   projects,
   jds,
@@ -26,6 +27,7 @@ export function GrowthMemoryPage({
   onDecideMemory,
   onOpenReview,
 }: {
+  token: string;
   growth: GrowthController;
   projects: Project[];
   jds: JD[];
@@ -130,10 +132,11 @@ export function GrowthMemoryPage({
                 <h2 className="font-display text-base font-bold text-ink">写一条成长记录</h2>
                 <span className="text-xs text-subink">支持短句随记与长文复盘</span>
               </div>
-              <LogComposer jds={jds} busy={growth.busy} onSubmit={growth.addLog} />
+              <LogComposer token={token} jds={jds} busy={growth.busy} onSubmit={growth.addLog} />
             </div>
 
             <GrowthTimeline
+              token={token}
               logs={growth.logs}
               projects={projects}
               interviews={growth.interviews}

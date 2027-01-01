@@ -7,12 +7,14 @@ import { LogComposer } from "./LogComposer";
 export function QuickCaptureModal({
   open,
   onClose,
+  token,
   jds,
   busy,
   onSubmit,
 }: {
   open: boolean;
   onClose: () => void;
+  token: string;
   jds: JD[];
   busy: boolean;
   onSubmit: (input: {
@@ -21,6 +23,7 @@ export function QuickCaptureModal({
     moodTag: string;
     relatedJdId: string;
     happenedAt: string;
+    imageMediaIds: string[];
   }) => Promise<boolean>;
 }) {
   useEffect(() => {
@@ -68,6 +71,7 @@ export function QuickCaptureModal({
         </header>
 
         <LogComposer
+          token={token}
           jds={jds}
           busy={busy}
           compact

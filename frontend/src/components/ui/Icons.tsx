@@ -3,11 +3,15 @@ import {
   ArrowDown,
   ArrowRight,
   Calendar,
+  Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
   Compass,
   Download,
   FileText,
+  Image as ImageIcon,
   Inbox,
   Lock,
   LogOut,
@@ -63,3 +67,7 @@ export const IconPause = (p: IconProps) => <Pause {...baseProps} size={15} {...p
 export const IconVolumeOn = (p: IconProps) => <Volume2 {...baseProps} size={15} {...p} />;
 export const IconVolumeOff = (p: IconProps) => <VolumeX {...baseProps} size={15} {...p} />;
 export const IconCompass = (p: IconProps) => <Compass {...baseProps} size={16} {...p} />;
+export const IconImage = (p: IconProps) => <ImageIcon {...baseProps} size={16} {...p} />;
+export const IconCamera = (p: IconProps) => <Camera {...baseProps} size={15} {...p} />;
+export const IconChevronLeft = (p: IconProps) => <ChevronLeft {...baseProps} size={20} {...p} />;
+export const IconChevronRight = (p: IconProps) => <ChevronRight {...baseProps} size={20} {...p} />;

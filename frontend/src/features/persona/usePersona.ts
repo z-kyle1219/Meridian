@@ -177,7 +177,7 @@ export function usePersona(token: string) {
     return ok;
   }
 
-  async function submitManualProject(draft: ProjectDraft) {
+  async function submitManualProject(draft: ProjectDraft, coverMediaId?: string | null) {
     const payload = draftToProjectFields(draft);
     if (!payload.name) {
       setError("请填写项目名称");
@@ -185,8 +185,40 @@ export function usePersona(token: string) {
     }
     let ok = false;
     await runAction(async () => {
-      await personaApi.submitManualProject(token, payload, true);
+      await personaApi.submitManualProject(
+        token,
+        {
+          ...payload,
+          ...(coverMediaId ? { cover_media_id: coverMediaId } : {}),
+        },
+        true
+      );
       setMessage("项目作品已直接保存生效。");
+      await refresh();
+      ok = true;
+    });
+    return ok;
+  }
+
+  async function updateProfileMedia(patch: {
+    avatar_media_id?: string | null;
+    cover_media_id?: string | null;
+  }) {
+    let ok = false;
+    await runAction(async () => {
+      await personaApi.submitProfileIntake(token, patch, true);
+      setMessage("个人名片视觉已更新生效。");
+      await refresh();
+      ok = true;
+    });
+    return ok;
+  }
+
+  async function updateProjectCover(projectId: string, coverMediaId: string | null) {
+    let ok = false;
+    await runAction(async () => {
+      await personaApi.updateProject(token, projectId, { cover_media_id: coverMediaId });
+      setMessage(coverMediaId ? "作品封面图已更新生效。" : "已移除作品封面图。");
       await refresh();
       ok = true;
     });
@@ -326,6 +358,8 @@ export function usePersona(token: string) {
     reExtractPreview,
     submitManualProfile,
     submitManualProject,
+    updateProfileMedia,
+    updateProjectCover,
     bindRepo,
     requestSpotVerify,
     decideSingle,

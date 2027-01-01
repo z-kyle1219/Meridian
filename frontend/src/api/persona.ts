@@ -11,6 +11,7 @@ import type {
   MemoryPayload,
   PrepLog,
   ProfileFields,
+  Project,
   ProjectFields,
   Queue,
   RepoStatus,
@@ -29,13 +30,28 @@ export async function fetchWorkspaceState(token: string) {
 
 export async function submitProfileIntake(
   token: string,
-  fields: ProfileFields,
+  fields: ProfileFields & { avatar_media_id?: string | null; cover_media_id?: string | null },
   autoConfirm = false
 ) {
-  return request<IntakeResponse>("persona/intake", token, {
-    ...fields,
-    ...(autoConfirm ? { auto_confirm: true } : {}),
-  });
+  const body: Record<string, unknown> = {};
+  for (const key of [
+    "school",
+    "major",
+    "grade",
+    "city",
+    "github_url",
+    "bio",
+    "target_directions",
+    "campus_experiences",
+    "avatar_media_id",
+    "cover_media_id",
+  ] as const) {
+    if (key in fields && fields[key] !== undefined) {
+      body[key] = fields[key];
+    }
+  }
+  if (autoConfirm) body.auto_confirm = true;
+  return request<IntakeResponse>("persona/intake", token, body);
 }
 
 export async function submitChatIntake(token: string, turn: number, message: string) {
@@ -76,8 +92,25 @@ export async function submitManualProject(
     tech_stack: project.tech_stack,
     actions: project.actions,
     metrics: project.metrics,
+    ...(project.cover_media_id !== undefined ? { cover_media_id: project.cover_media_id } : {}),
     ...(autoConfirm ? { auto_confirm: true } : {}),
   });
+}
+
+export async function updateProject(
+  token: string,
+  projectId: string,
+  patch: Partial<ProjectFields>
+) {
+  const body: Record<string, unknown> = {};
+  if (patch.name !== undefined) body.name = patch.name;
+  if (patch.role !== undefined) body.role = patch.role;
+  if (patch.description !== undefined) body.description = patch.description;
+  if (patch.tech_stack !== undefined) body.tech_stack = patch.tech_stack;
+  if (patch.actions !== undefined) body.actions = patch.actions;
+  if (patch.metrics !== undefined) body.metrics = patch.metrics;
+  if (patch.cover_media_id !== undefined) body.cover_media_id = patch.cover_media_id;
+  return request<Project>(`persona/projects/${projectId}`, token, body, { method: "PATCH" });
 }
 
 export async function fetchRepoStatus(token: string, repoId: string) {
@@ -126,6 +159,7 @@ export async function createPrepLog(
     related_jd_id?: string | null;
     happened_at?: string | null;
     is_pinned?: boolean;
+    image_media_ids?: string[];
   }
 ) {
   return request<PrepLog>("persona/logs", token, {
@@ -135,6 +169,7 @@ export async function createPrepLog(
     ...(payload.related_jd_id ? { related_jd_id: payload.related_jd_id } : {}),
     ...(payload.happened_at ? { happened_at: payload.happened_at } : {}),
     ...(payload.is_pinned ? { is_pinned: true } : {}),
+    ...(payload.image_media_ids?.length ? { image_media_ids: payload.image_media_ids } : {}),
   });
 }
 
@@ -148,6 +183,7 @@ export async function updatePrepLog(
     related_jd_id?: string | null;
     happened_at?: string;
     is_pinned?: boolean;
+    image_media_ids?: string[];
   }
 ) {
   const body: Record<string, unknown> = {};
@@ -157,6 +193,7 @@ export async function updatePrepLog(
   if (payload.related_jd_id !== undefined) body.related_jd_id = payload.related_jd_id;
   if (payload.happened_at !== undefined) body.happened_at = payload.happened_at;
   if (payload.is_pinned !== undefined) body.is_pinned = payload.is_pinned;
+  if (payload.image_media_ids !== undefined) body.image_media_ids = payload.image_media_ids;
   return request<PrepLog>(`persona/logs/${logId}`, token, body, { method: "PATCH" });
 }
 

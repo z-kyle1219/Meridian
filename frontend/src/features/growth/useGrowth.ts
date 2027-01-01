@@ -84,6 +84,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
     relatedJdId: string;
     happenedAt: string;
     isPinned?: boolean;
+    imageMediaIds?: string[];
   }) {
     const content = input.rawContent.trim();
     if (content.length < 2) {
@@ -102,6 +103,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
         related_jd_id: input.relatedJdId || null,
         happened_at: isoDate,
         is_pinned: input.isPinned,
+        image_media_ids: input.imageMediaIds,
       });
       setLogs(prev => [created, ...prev]);
       setNotice("已记录到成长时间轴，AI 正在后台悄悄提炼长期记忆。");
@@ -123,6 +125,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
       moodTag?: string | null;
       happenedAt?: string;
       isPinned?: boolean;
+      imageMediaIds?: string[];
     }
   ) {
     setBusy(true);
@@ -144,6 +147,7 @@ export function useGrowth(token: string, onQueueChanged?: () => void) {
         payload.happened_at = new Date(patch.happenedAt).toISOString();
       }
       if (patch.isPinned !== undefined) payload.is_pinned = patch.isPinned;
+      if (patch.imageMediaIds !== undefined) payload.image_media_ids = patch.imageMediaIds;
 
       const updated = await personaApi.updatePrepLog(token, logId, payload);
       setLogs(prev => prev.map(row => (row.id === logId ? updated : row)));

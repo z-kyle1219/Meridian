@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { authenticate } from "../../api/auth";
 import { AUTH_EXPIRED_EVENT, TOKEN_STORAGE_KEY } from "../../api/client";
+import { clearMediaCache } from "../../api/media";
 
 export function useAuth() {
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem(TOKEN_STORAGE_KEY));
@@ -38,6 +39,7 @@ export function useAuth() {
   }
 
   function logout() {
+    clearMediaCache();
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setRegisterMode(false);

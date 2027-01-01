@@ -1,9 +1,18 @@
-import { useState, type FormEvent } from "react";
-import { IconCalendar, IconSend } from "../../components/ui/Icons";
+import {
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+} from "react";
+import { deleteMediaImage, MAX_LOG_IMAGES, uploadMediaImage } from "../../api/media";
+import { AuthImage } from "../../components/ui/AuthImage";
+import { IconCalendar, IconClose, IconImage, IconSend } from "../../components/ui/Icons";
 import {
   logTypeLabels,
   moodTagLabels,
   type LogType,
+  type MediaAsset,
   type MoodTag,
 } from "../../types/persona";
 import type { JD } from "../../types/resume";
@@ -18,16 +27,17 @@ function resolvePresetIso(preset: TimePreset, customDate: string): string {
     return d.toISOString();
   }
   if (!customDate) return "";
-  // Preserve midday local time so cross-timezone date stays intuitive
   return new Date(`${customDate}T12:00:00`).toISOString();
 }
 
 export function LogComposer({
+  token,
   jds,
   busy,
   compact = false,
   onSubmit,
 }: {
+  token: string;
   jds: JD[];
   busy: boolean;
   compact?: boolean;
@@ -37,6 +47,7 @@ export function LogComposer({
     moodTag: string;
     relatedJdId: string;
     happenedAt: string;
+    imageMediaIds: string[];
   }) => Promise<boolean>;
 }) {
   const [rawContent, setRawContent] = useState("");
@@ -45,6 +56,65 @@ export function LogComposer({
   const [timePreset, setTimePreset] = useState<TimePreset>("today");
   const [customDate, setCustomDate] = useState("");
   const [relatedJdId, setRelatedJdId] = useState("");
+  const [images, setImages] = useState<MediaAsset[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function handleFiles(fileList: FileList | File[]) {
+    const incoming = Array.from(fileList).filter(f => f.type.startsWith("image/"));
+    if (!incoming.length) return;
+    const remaining = MAX_LOG_IMAGES - images.length;
+    if (remaining <= 0) {
+      setUploadError(`单条成长记录最多附带 ${MAX_LOG_IMAGES} 张图片`);
+      return;
+    }
+    const batch = incoming.slice(0, remaining);
+    if (incoming.length > remaining) {
+      setUploadError(`最多附带 ${MAX_LOG_IMAGES} 张图片，已自动截取前 ${remaining} 张`);
+    } else {
+      setUploadError("");
+    }
+    setUploading(true);
+    try {
+      const uploaded: MediaAsset[] = [];
+      for (const file of batch) {
+        const asset = await uploadMediaImage(token, file, "LOG_ATTACHMENT");
+        uploaded.push(asset);
+      }
+      setImages(prev => [...prev, ...uploaded].slice(0, MAX_LOG_IMAGES));
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "图片上传失败");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function handlePaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const pastedFiles = items
+      .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+      .map(item => item.getAsFile())
+      .filter((f): f is File => Boolean(f));
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      void handleFiles(pastedFiles);
+    }
+  }
+
+  function handleDrop(e: DragEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setDragging(false);
+    if (e.dataTransfer.files?.length) {
+      void handleFiles(e.dataTransfer.files);
+    }
+  }
+
+  async function handleRemoveImage(mediaId: string) {
+    setImages(prev => prev.filter(img => img.id !== mediaId));
+    await deleteMediaImage(token, mediaId).catch(() => {});
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -54,6 +124,7 @@ export function LogComposer({
       moodTag,
       relatedJdId,
       happenedAt: resolvePresetIso(timePreset, customDate),
+      imageMediaIds: images.map(img => img.id),
     });
     if (ok) {
       setRawContent("");
@@ -61,21 +132,67 @@ export function LogComposer({
       setTimePreset("today");
       setCustomDate("");
       setRelatedJdId("");
+      setImages([]);
+      setUploadError("");
     }
   }
 
   return (
-    <form className="flex flex-col gap-3" onSubmit={e => void handleSubmit(e)}>
+    <form
+      className={`flex flex-col gap-3 rounded-xl transition-colors ${
+        dragging ? "ring-2 ring-mint bg-mint-soft/30 p-1 -m-1" : ""
+      }`}
+      onSubmit={e => void handleSubmit(e)}
+      onDragOver={e => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={handleDrop}
+    >
       <textarea
         required
         minLength={2}
         maxLength={4000}
         rows={compact ? 4 : 3}
-        placeholder="此刻想记点什么？可以是一句话灵感、今天的代码突破，也可以是一段长一点的复盘思考…"
+        placeholder="此刻想记点什么？可以是一句话灵感、今天的代码突破，也可以直接 Ctrl+V 粘贴或拖入图片…"
         value={rawContent}
         onChange={e => setRawContent(e.target.value)}
+        onPaste={handlePaste}
         className="w-full rounded-xl border border-hairline bg-mist px-4 py-3 text-sm text-ink placeholder:text-subink leading-relaxed focus:outline-none focus:border-forest focus:bg-surface transition-colors resize-y"
       />
+
+      {uploadError && (
+        <div className="text-xs text-rose px-1" role="alert">
+          {uploadError}
+        </div>
+      )}
+
+      {images.length > 0 && (
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+          {images.map((img, idx) => (
+            <div
+              key={img.id}
+              className="relative aspect-square rounded-xl overflow-hidden border border-hairline bg-mist group"
+            >
+              <AuthImage
+                token={token}
+                src={img.url}
+                alt={`待发送配图 ${idx + 1}`}
+                className="w-full h-full object-cover"
+              />
+              <button
+                type="button"
+                aria-label={`移除配图 ${idx + 1}`}
+                onClick={() => void handleRemoveImage(img.id)}
+                className="absolute top-1 right-1 w-6 h-6 rounded-full bg-forest/80 hover:bg-forest text-white inline-flex items-center justify-center"
+              >
+                <IconClose size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* 心情/状态（选填） + 分类 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -129,9 +246,38 @@ export function LogComposer({
         </div>
       </div>
 
-      {/* 底部栏：时间胶囊 + 关联岗位 + 提交 */}
+      {/* 底部栏：配图 + 时间胶囊 + 关联岗位 + 提交 */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1 border-t border-hairline">
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            className="hidden"
+            onChange={e => {
+              if (e.target.files?.length) {
+                void handleFiles(e.target.files);
+                e.target.value = "";
+              }
+            }}
+          />
+          <button
+            type="button"
+            disabled={uploading || images.length >= MAX_LOG_IMAGES}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-mist border border-hairline text-xs font-medium text-ink hover:border-forest transition-colors disabled:opacity-50"
+          >
+            <IconImage size={13} className="text-mint-ink" />
+            <span>
+              {uploading
+                ? "上传中…"
+                : images.length > 0
+                  ? `配图 ${images.length}/${MAX_LOG_IMAGES}`
+                  : "配图"}
+            </span>
+          </button>
+
           <div
             className="inline-flex items-center gap-1 rounded-full bg-mist border border-hairline p-0.5"
             role="group"
@@ -195,6 +341,7 @@ export function LogComposer({
           type="submit"
           disabled={
             busy ||
+            uploading ||
             rawContent.trim().length < 2 ||
             (timePreset === "custom" && !customDate)
           }

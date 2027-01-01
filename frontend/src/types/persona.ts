@@ -69,6 +69,23 @@ export const memoryTypeLabels: Record<MemoryType, string> = {
   GOAL: "阶段目标",
 };
 
+export type MediaPurpose =
+  | "LOG_ATTACHMENT"
+  | "PROFILE_AVATAR"
+  | "PROFILE_COVER"
+  | "PROJECT_COVER";
+
+export type MediaAsset = {
+  id: string;
+  purpose: MediaPurpose;
+  mime_type: string;
+  byte_size: number;
+  width: number | null;
+  height: number | null;
+  url: string;
+  created_at: string;
+};
+
 export type PrepLog = {
   id: string;
   log_type: LogType | null;
@@ -76,6 +93,7 @@ export type PrepLog = {
   mood_tag: string | null;
   is_pinned: boolean;
   related_jd_id: string | null;
+  images: MediaAsset[];
   extraction_status: "PENDING" | "PROCESSING" | "DONE" | "FAILED";
   happened_at: string;
   created_at: string;
@@ -208,9 +226,14 @@ export type ProjectFields = {
   tech_stack: string[];
   actions: string[];
   metrics: Record<string, string>;
+  cover_media_id?: string | null;
 };
 
-export type Project = ProjectFields & { id: string; created_at?: string | null };
+export type Project = ProjectFields & {
+  id: string;
+  cover_url?: string | null;
+  created_at?: string | null;
+};
 
 export type ScanFact = {
   path: string;
@@ -320,6 +343,10 @@ export type Queue = {
 };
 
 export type BaseProfile = ProfileFields & {
+  avatar_media_id?: string | null;
+  avatar_url?: string | null;
+  cover_media_id?: string | null;
+  cover_url?: string | null;
   projects: Project[];
   revision: number;
   persona_snapshot: Record<string, unknown>;
