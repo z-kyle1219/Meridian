@@ -110,6 +110,10 @@ async def _is_media_referenced(db, user: Actor, media_id: UUID) -> bool:
                     SELECT 1 FROM prep_logs
                     WHERE user_id=:uid AND :mid = ANY(image_media_ids)
                 )
+                OR EXISTS(
+                    SELECT 1 FROM companion_messages
+                    WHERE user_id=:uid AND :mid = ANY(image_media_ids)
+                )
             )
         """),
         {"uid": user.user_id, "mid": media_id},

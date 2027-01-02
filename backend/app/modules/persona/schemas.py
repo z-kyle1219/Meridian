@@ -28,7 +28,7 @@ class MediaAsset(DTO):
     created_at: datetime
 
 
-_NULLABLE_PROFILE_FIELDS = frozenset({"avatar_media_id", "cover_media_id"})
+_NULLABLE_PROFILE_FIELDS = frozenset({"companion_name", "avatar_media_id", "cover_media_id"})
 
 
 class Fields(DTO):
@@ -38,6 +38,7 @@ class Fields(DTO):
     city: str | None = Field(None, min_length=1, max_length=32)
     github_url: HttpUrl | None = None
     bio: str | None = Field(None, min_length=1, max_length=240)
+    companion_name: str | None = Field(None, min_length=1, max_length=24)
     avatar_media_id: UUID | None = None
     cover_media_id: UUID | None = None
     target_directions: list[Entry] = Field(default_factory=list, max_length=12)
@@ -550,3 +551,46 @@ class Decision(DTO):
 class Batch(DTO):
     revision: int = Field(ge=0)
     decisions: list[Decision] = Field(min_length=1, max_length=50)
+
+
+CompanionIntent = Literal["GROWTH_LOG", "PROFILE_UPDATE", "PROJECT_ADD", "PROJECT_UPDATE"]
+CompanionCardStatus = Literal["PENDING", "APPLIED", "DISMISSED"]
+
+
+class CompanionActionCard(DTO):
+    card_id: UUID
+    intent: CompanionIntent
+    summary: str = Field(min_length=1, max_length=120)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    status: CompanionCardStatus = "PENDING"
+    target_project_id: UUID | None = None
+
+
+class CompanionMessage(DTO):
+    id: UUID
+    role: Literal["user", "assistant"]
+    content: str
+    images: list[MediaAsset] = Field(default_factory=list)
+    action_cards: list[CompanionActionCard] = Field(default_factory=list)
+    created_at: datetime
+
+
+class CompanionChatRequest(DTO):
+    message: str = Field(min_length=1, max_length=4000)
+    image_media_ids: list[UUID] = Field(default_factory=list, max_length=9)
+
+
+class CompanionChatTurn(DTO):
+    user_message: CompanionMessage
+    assistant_message: CompanionMessage
+
+
+class CompanionCardDecision(DTO):
+    action: Literal["APPLY", "DISMISS"]
+    edited_payload: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def check_dismiss_payload(self):
+        if self.action == "DISMISS" and self.edited_payload is not None:
+            raise ValueError("忽略动作卡时不能附带修改内容")
+        return self

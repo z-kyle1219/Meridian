@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core import auth, redis_bus, storage
 from .modules.resume import jd_schemas as jd_dto, jd_service
-from .modules.persona import media as media_service, repos, scanner, service
+from .modules.persona import companion as companion_service, media as media_service, repos, scanner, service
 from .modules.resume import schemas as resume_dto, service as resume_service
 from .modules.interview import schemas as interview_dto, service as interview_service
 from .modules.persona.schemas import (
@@ -20,6 +20,10 @@ from .modules.persona.schemas import (
     ChatEnvelope,
     ChatIntake,
     ChatResult,
+    CompanionCardDecision,
+    CompanionChatRequest,
+    CompanionChatTurn,
+    CompanionMessage,
     GrowthPortrait,
     Intake,
     IntakePatch,
@@ -566,8 +570,22 @@ class PersonaProjectRoute(APIRoute):
         return route
 
 
+class CompanionRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                raise HTTPException(422, "请检查对话内容、图片数量或动作卡参数") from exc
+
+        return route
+
+
 media_router = APIRouter(route_class=MediaRoute)
 project_router = APIRouter(route_class=PersonaProjectRoute)
+companion_router = APIRouter(route_class=CompanionRoute)
 
 
 @media_router.post("/media/images", status_code=201)
@@ -609,5 +627,37 @@ async def patch_persona_project(id: UUID, db: DB, user: User, data: ProjectPatch
     return await service.update_project(db, user, id, data)
 
 
+@companion_router.get("/persona/companion/messages")
+async def list_companion_messages(
+    db: DB, user: User, limit: int = 40
+) -> list[CompanionMessage]:
+    return await companion_service.list_messages(db, user, limit=limit)
+
+
+@companion_router.post("/persona/companion/messages", status_code=201)
+async def post_companion_message(
+    db: DB, user: User, data: CompanionChatRequest
+) -> CompanionChatTurn:
+    return await companion_service.send_message(db, user, data)
+
+
+@companion_router.post("/persona/companion/messages/{message_id}/cards/{card_id}")
+async def decide_companion_card(
+    message_id: UUID,
+    card_id: UUID,
+    db: DB,
+    user: User,
+    data: CompanionCardDecision,
+) -> CompanionMessage:
+    return await companion_service.decide_card(db, user, message_id, card_id, data)
+
+
+@companion_router.delete("/persona/companion/messages", status_code=204)
+async def clear_companion_messages(db: DB, user: User) -> Response:
+    await companion_service.clear_messages(db, user)
+    return Response(status_code=204)
+
+
 router.include_router(media_router)
 router.include_router(project_router)
+router.include_router(companion_router)
