@@ -26,6 +26,9 @@ export function AppShell({
   onSelectRoom,
   pendingCount,
   profileRevision,
+  companionName,
+  companionOpen,
+  onOpenCompanion,
   reviewOpen,
   onOpenReview,
   onOpenQuickCapture,
@@ -36,6 +39,9 @@ export function AppShell({
   onSelectRoom: (next: WorkspaceRoom) => void;
   pendingCount: number;
   profileRevision: number;
+  companionName: string;
+  companionOpen: boolean;
+  onOpenCompanion: () => void;
   reviewOpen: boolean;
   onOpenReview: () => void;
   onOpenQuickCapture: () => void;
@@ -114,6 +120,17 @@ export function AppShell({
             >
               <IconPlus size={14} className="icon-mint" />
               <span>记一笔</span>
+            </button>
+            <button
+              type="button"
+              className={`inbox-trigger ${companionOpen ? "is-open" : ""}`}
+              onClick={onOpenCompanion}
+              aria-expanded={companionOpen}
+              aria-label={`打开${companionName}伴侣对话`}
+              title={`打开${companionName}：随口聊即可分流记录、整理名片/作品或检索记忆`}
+            >
+              <IconSparkles size={15} className="icon-mint-ink" />
+              <span>{companionName}</span>
             </button>
             <button
               type="button"

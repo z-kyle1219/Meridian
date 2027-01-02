@@ -343,6 +343,7 @@ export type Queue = {
 };
 
 export type BaseProfile = ProfileFields & {
+  companion_name?: string | null;
   avatar_media_id?: string | null;
   avatar_url?: string | null;
   cover_media_id?: string | null;
@@ -401,4 +402,35 @@ export type ChatEntry = {
   prompt: string;
   userText: string;
   systemNote: string;
+};
+
+export type CompanionIntent =
+  | "GROWTH_LOG"
+  | "PROFILE_UPDATE"
+  | "PROJECT_ADD"
+  | "PROJECT_UPDATE";
+
+export type CompanionCardStatus = "PENDING" | "APPLIED" | "DISMISSED";
+
+export type CompanionActionCard = {
+  card_id: string;
+  intent: CompanionIntent;
+  summary: string;
+  payload: Record<string, unknown>;
+  status: CompanionCardStatus;
+  target_project_id?: string | null;
+};
+
+export type CompanionMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  images: MediaAsset[];
+  action_cards: CompanionActionCard[];
+  created_at: string;
+};
+
+export type CompanionChatTurn = {
+  user_message: CompanionMessage;
+  assistant_message: CompanionMessage;
 };

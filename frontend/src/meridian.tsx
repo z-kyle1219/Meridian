@@ -4,6 +4,8 @@ import "./styles/base.css";
 import "./styles/landing.css";
 import { AuthView } from "./features/auth/AuthView";
 import { useAuth } from "./features/auth/useAuth";
+import { CompanionDrawer } from "./features/companion/CompanionDrawer";
+import { useCompanion } from "./features/companion/useCompanion";
 import { GrowthMemoryPage } from "./features/growth/GrowthMemoryPage";
 import { QuickCaptureModal } from "./features/growth/QuickCaptureModal";
 import { useGrowth } from "./features/growth/useGrowth";
@@ -45,6 +47,7 @@ function AuthenticatedWorkspace({
 }) {
   const [room, setRoom] = useState<WorkspaceRoom>("growth");
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [companionOpen, setCompanionOpen] = useState(false);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
     try {
@@ -64,7 +67,12 @@ function AuthenticatedWorkspace({
   const resume = useResume(token, projects);
   const interview = useInterview(token, () => void persona.refresh());
   const growth = useGrowth(token, () => void persona.refresh());
+  const companion = useCompanion(token, () => {
+    void persona.refresh();
+    void growth.refresh();
+  });
 
+  const companionName = persona.state?.profile.companion_name?.trim() || "拾光";
   const pendingCount = persona.state?.queue.candidates.length ?? 0;
   const profileRevision = persona.state?.profile.revision ?? 0;
   const pendingCandidates = persona.state?.queue.candidates ?? [];
@@ -100,6 +108,9 @@ function AuthenticatedWorkspace({
         onSelectRoom={switchRoom}
         pendingCount={pendingCount}
         profileRevision={profileRevision}
+        companionName={companionName}
+        companionOpen={companionOpen}
+        onOpenCompanion={() => setCompanionOpen(true)}
         reviewOpen={reviewOpen}
         onOpenReview={() => setReviewOpen(true)}
         onOpenQuickCapture={() => setQuickCaptureOpen(true)}
@@ -144,6 +155,11 @@ function AuthenticatedWorkspace({
         {isColdStart ? (
           <OnboardingGate
             persona={persona}
+            companionName={companionName}
+            onOpenCompanion={() => {
+              dismissOnboarding();
+              setCompanionOpen(true);
+            }}
             onSkip={dismissOnboarding}
             onFinish={() => {
               dismissOnboarding();
@@ -235,6 +251,19 @@ function AuthenticatedWorkspace({
           const ok = await growth.addLog(input);
           if (ok) dismissOnboarding();
           return ok;
+        }}
+      />
+
+      <CompanionDrawer
+        open={companionOpen}
+        onClose={() => setCompanionOpen(false)}
+        token={token}
+        companionName={companionName}
+        companion={companion}
+        pdfBusy={persona.busy}
+        onRenameCompanion={persona.updateCompanionName}
+        onUploadResumePdf={async file => {
+          await persona.uploadResume(file);
         }}
       />
 

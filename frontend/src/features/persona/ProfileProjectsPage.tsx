@@ -8,7 +8,7 @@ import {
   IconEdit,
   IconImage,
   IconPlus,
-  IconSparkles,
+  IconUpload,
   IconUser,
 } from "../../components/ui/Icons";
 import { ImageLightbox, type LightboxItem } from "../../components/ui/ImageLightbox";
@@ -19,7 +19,6 @@ import {
   type ProfileDraft,
   type ProjectDraft,
 } from "../../types/persona";
-import { IntakeAssistantDrawer } from "./IntakeAssistantDrawer";
 import { ProfileInputs, ProjectInputs } from "./PersonaForms";
 import type { usePersona } from "./usePersona";
 
@@ -34,7 +33,6 @@ export function ProfileProjectsPage({
   persona: PersonaController;
   onOpenReview: () => void;
 }) {
-  const [assistantOpen, setAssistantOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [manualProfile, setManualProfile] = useState<ProfileDraft>({});
   const [addingProject, setAddingProject] = useState(false);
@@ -46,6 +44,7 @@ export function ProfileProjectsPage({
   const coverInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const newProjCoverInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   const profile = persona.state?.profile;
 
@@ -280,13 +279,26 @@ export function ProfileProjectsPage({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap shrink-0 pt-2">
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                disabled={persona.busy}
+                onChange={e => {
+                  const file = e.currentTarget.files?.[0];
+                  e.currentTarget.value = "";
+                  if (file) void persona.uploadResume(file);
+                }}
+              />
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => setAssistantOpen(true)}
+                disabled={persona.busy}
+                onClick={() => pdfInputRef.current?.click()}
               >
-                <IconSparkles size={13} className="icon-mint-ink" />
-                <span>AI 梳理 / 导入简历</span>
+                <IconUpload size={13} className="icon-mint-ink" />
+                <span>{persona.busy ? "解析中…" : "导入简历 PDF"}</span>
               </button>
               <button
                 type="button"
@@ -474,7 +486,7 @@ export function ProfileProjectsPage({
 
         {profile.projects.length === 0 ? (
           <div className="empty-box">
-            还没有收录作品。点击右上角「添加作品」手动记录，或打开「AI 梳理 / 导入简历」从旧简历中一键提取。
+            还没有收录作品。点击右上角「添加作品」手动记录，或点击「导入简历 PDF」与右上角伴侣对话快速整理。
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -686,12 +698,6 @@ export function ProfileProjectsPage({
           </div>
         )}
       </section>
-
-      <IntakeAssistantDrawer
-        open={assistantOpen}
-        onClose={() => setAssistantOpen(false)}
-        persona={persona}
-      />
 
       {lightbox && (
         <ImageLightbox

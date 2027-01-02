@@ -30,7 +30,11 @@ export async function fetchWorkspaceState(token: string) {
 
 export async function submitProfileIntake(
   token: string,
-  fields: ProfileFields & { avatar_media_id?: string | null; cover_media_id?: string | null },
+  fields: ProfileFields & {
+    companion_name?: string | null;
+    avatar_media_id?: string | null;
+    cover_media_id?: string | null;
+  },
   autoConfirm = false
 ) {
   const body: Record<string, unknown> = {};
@@ -41,6 +45,7 @@ export async function submitProfileIntake(
     "city",
     "github_url",
     "bio",
+    "companion_name",
     "target_directions",
     "campus_experiences",
     "avatar_media_id",

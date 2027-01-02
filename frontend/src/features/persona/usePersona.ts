@@ -214,6 +214,17 @@ export function usePersona(token: string) {
     return ok;
   }
 
+  async function updateCompanionName(name: string | null) {
+    let ok = false;
+    await runAction(async () => {
+      await personaApi.submitProfileIntake(token, { companion_name: name }, true);
+      setMessage(name ? `伴侣名称已更新为「${name}」。` : "已恢复默认名称「拾光」。");
+      await refresh();
+      ok = true;
+    });
+    return ok;
+  }
+
   async function updateProjectCover(projectId: string, coverMediaId: string | null) {
     let ok = false;
     await runAction(async () => {
@@ -359,6 +370,7 @@ export function usePersona(token: string) {
     submitManualProfile,
     submitManualProject,
     updateProfileMedia,
+    updateCompanionName,
     updateProjectCover,
     bindRepo,
     requestSpotVerify,
